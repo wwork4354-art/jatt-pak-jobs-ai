@@ -114,6 +114,48 @@ export interface AdminStatusResponse {
   mode: AdminAuthMode;
 }
 
+export type SubscriptionStatus = 'none' | 'active' | 'expired';
+
+export interface SubscriptionRecord {
+  activatedAt: number;
+  expiresAt: number;
+  subscriberName?: string;
+  mobileNumber?: string;
+  codeUsed?: string;
+  method: 'code' | 'admin_approval';
+}
+
+export type PaymentRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PaymentRequestRecord {
+  id: string;
+  fullName: string;
+  mobileNumber: string;
+  transactionId: string;
+  submittedAt: string;
+  status: PaymentRequestStatus;
+  issuedCode?: string;
+  approvedAt?: string;
+}
+
+export interface GeneratedCodeRecord {
+  code: string;
+  forName?: string;
+  forMobile?: string;
+  createdAt: string;
+}
+
+export type EcosystemBadgeTone = 'free' | 'pro' | 'studio' | 'new';
+
+export interface EcosystemAppItem {
+  id: string;
+  name: string;
+  badge: string;
+  badgeTone: EcosystemBadgeTone;
+  url: string;
+  description: string;
+}
+
 export const EDUCATION_LEVELS: {
   id: EducationLevel;
   labelEn: string;

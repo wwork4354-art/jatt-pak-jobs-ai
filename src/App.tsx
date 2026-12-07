@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
-import { WifiOff } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ShieldCheck, WifiOff } from 'lucide-react';
 import { FilterToolbar } from './components/FilterToolbar';
 import { HeroAiFinder } from './components/HeroAiFinder';
 import { InstallGuideModal } from './components/InstallGuideModal';
+import { JattAiEcosystemSection } from './components/JattAiEcosystemSection';
 import { JobAlertsModal } from './components/JobAlertsModal';
 import { JobCard } from './components/JobCard';
 import { JobDetailModal } from './components/JobDetailModal';
@@ -11,18 +12,22 @@ import { OverseasJobModal } from './components/OverseasJobModal';
 import { OverseasJobsSection } from './components/OverseasJobsSection';
 import { PortalsAndGuideSection } from './components/PortalsAndGuideSection';
 import { StealthAdminModal } from './components/StealthAdminModal';
+import { SubscriptionPaywall } from './components/SubscriptionPaywall';
 import { TopBar } from './components/TopBar';
 import { useJobAlerts } from './hooks/useJobAlerts';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import { TRANSLATIONS, type Language } from './i18n/translations';
+import { loadEcosystemApps } from './services/ecosystemStore';
 import {
   loadAllOverseasJobs,
   loadAllPakJobs,
   saveLocalJob,
 } from './services/localJobsStore';
+import { getSubscriptionSnapshot } from './services/subscriptionStore';
 import {
   EDUCATION_LEVELS,
   type Department,
+  type EcosystemAppItem,
   type EducationLevel,
   type JobListing,
   type OverseasJobListing,
@@ -34,6 +39,7 @@ export default function App() {
   const [lang, setLang] = useState<Language>('en');
   const [jobs, setJobs] = useState<JobListing[]>(() => loadAllPakJobs());
   const [overseasJobs] = useState<OverseasJobListing[]>(() => loadAllOverseasJobs());
+  const [ecosystemApps, setEcosystemApps] = useState<EcosystemAppItem[]>(() => loadEcosystemApps());
   const [activeOverseasJob, setActiveOverseasJob] = useState<OverseasJobListing | null>(null);
 
   const [selectedEducation, setSelectedEducation] = useState<EducationLevel | 'All'>('All');
@@ -46,10 +52,45 @@ export default function App() {
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const [showAlertsModal, setShowAlertsModal] = useState(false);
 
-  // Stealth Admin Panel state
+  // Stealth Admin Panel & Subscription Paywall state
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
   const [savingAiId, setSavingAiId] = useState<string | null>(null);
+  const [subSnapshot, setSubSnapshot] = useState(() => getSubscriptionSnapshot());
+
+  const refreshSubscription = useCallback(() => {
+    setSubSnapshot(getSubscriptionSnapshot());
+  }, []);
+
+  // Automatic 30-day (720-hour) expiry monitor
+  useEffect(() => {
+    const checkExpiry = () => {
+      setSubSnapshot(getSubscriptionSnapshot());
+    };
+    const timer = window.setInterval(checkExpiry, 30_000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState !== 'hidden') {
+        checkExpiry();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, []);
+
+  const isLocked = !isAdminAuthenticated && subSnapshot.status !== 'active';
+
+  // Close open job detail modals if subscription expires while viewing
+  useEffect(() => {
+    if (isLocked) {
+      setActiveJob(null);
+      setActiveOverseasJob(null);
+    }
+  }, [isLocked]);
 
   const { isInstalled, isIOS, install } = usePWAInstall();
   const isOnline = useOnlineStatus();
@@ -63,7 +104,7 @@ export default function App() {
     savePreferences: saveAlertPreferences,
     dismissBanner,
     sendTestAlert,
-  } = useJobAlerts(jobs, overseasJobs, true);
+  } = useJobAlerts(jobs, overseasJobs, !isLocked);
 
   const refreshLocalJobs = useCallback(() => {
     setJobs(loadAllPakJobs());
@@ -92,6 +133,22 @@ export default function App() {
     } finally {
       setSavingAiId(null);
     }
+  };
+
+  const scrollToElement = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleOpenOurApps = () => {
+    scrollToElement('jatt-ai-ecosystem');
+  };
+
+  const handleNavigateJobs = (anchorId: string) => {
+    if (isLocked) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    scrollToElement(anchorId);
   };
 
   // Counts per education tab (respecting province, department, sector, keyword filters)
@@ -146,11 +203,15 @@ export default function App() {
   };
 
   const handleViewMatchedNewJobs = (kind: 'local' | 'overseas') => {
+    if (isLocked) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (kind === 'overseas') {
-      document.getElementById('overseas-jobs')?.scrollIntoView({ behavior: 'smooth' });
+      scrollToElement('overseas-jobs');
     } else {
       resetAllFilters();
-      document.getElementById('jobs-directory')?.scrollIntoView({ behavior: 'smooth' });
+      scrollToElement('jobs-directory');
     }
   };
 
@@ -160,80 +221,169 @@ export default function App() {
         lang={lang}
         isInstalled={isInstalled}
         alertsEnabled={alertPrefs.enabled}
-        newAlertsCount={newMatches.length}
+        newAlertsCount={isLocked ? 0 : newMatches.length}
+        isLocked={isLocked}
         onJobAlertsClick={handleJobAlertsClick}
         onInstallClick={handleInstallClick}
         onSecretAdminTrigger={() => setShowAdminModal(true)}
+        onOpenOurApps={handleOpenOurApps}
+        onNavigateJobs={handleNavigateJobs}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
-        <NewJobsBanner
-          lang={lang}
-          matches={newMatches}
-          onViewMatches={handleViewMatchedNewJobs}
-          onDismiss={dismissBanner}
-        />
-
-        <HeroAiFinder
-          lang={lang}
-          onChangeLang={setLang}
-          selectedEducation={selectedEducation}
-          selectedProvince={selectedProvince}
-          selectedDepartment={selectedDepartment}
-          onSelectJob={setActiveJob}
-          isAdmin={isAdminAuthenticated}
-          onSaveAiJob={handleSaveAiJobToPortal}
-          savingAiId={savingAiId}
-        />
-
-        <FilterToolbar
-          lang={lang}
-          selectedEducation={selectedEducation}
-          onSelectEducation={setSelectedEducation}
-          selectedProvince={selectedProvince}
-          onSelectProvince={setSelectedProvince}
-          selectedDepartment={selectedDepartment}
-          onSelectDepartment={setSelectedDepartment}
-          selectedSector={selectedSector}
-          onSelectSector={setSelectedSector}
-          keyword={keyword}
-          onKeywordChange={setKeyword}
-          countsByEducation={countsByEducation}
-          totalFiltered={filteredJobs.length}
-          onReset={resetAllFilters}
-        />
-
-        {/* Jobs Grid */}
-        <section aria-label="Job Listings">
-          {filteredJobs.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
-              <h3 className="text-base font-bold text-slate-900">{t.emptyTitle}</h3>
-              <p className="text-sm text-slate-600 max-w-md mx-auto">{t.emptyDesc}</p>
-              <button
-                type="button"
-                onClick={resetAllFilters}
-                className="min-h-[42px] px-5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold cursor-pointer"
+        {isLocked ? (
+          <>
+            <div className="flex items-center justify-between gap-4">
+              <div className="text-xs font-medium text-slate-600">
+                <span className="font-mono tabular-nums font-bold text-slate-900">
+                  {jobs.length + overseasJobs.length}
+                </span>{' '}
+                verified Pakistan &amp; Overseas vacancies + AI Finder ready to unlock
+              </div>
+              <div
+                role="group"
+                aria-label="Language switcher"
+                className="inline-flex items-center p-1 bg-slate-200/70 rounded-lg shrink-0"
               >
-                {t.resetFilters}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setLang('en')}
+                  className={`min-h-[34px] px-3 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                    lang === 'en' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  English
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang('ur')}
+                  className={`min-h-[34px] px-3 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                    lang === 'ur' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  اردو
+                </button>
+              </div>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredJobs.map((job) => (
-                <JobCard key={job.id} job={job} lang={lang} onSelect={setActiveJob} />
-              ))}
+
+            <SubscriptionPaywall
+              lang={lang}
+              subscriptionStatus={subSnapshot.status}
+              onUnlocked={refreshSubscription}
+              onOpenOurApps={handleOpenOurApps}
+            />
+
+            <JattAiEcosystemSection lang={lang} apps={ecosystemApps} />
+          </>
+        ) : (
+          <>
+            {/* Compact Membership / Admin Status Strip */}
+            <div className="rounded-xl bg-white border border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-slate-700">
+                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                {isAdminAuthenticated ? (
+                  <span>
+                    <strong className="text-slate-900">Owner Admin Mode Active</strong> · Paywall
+                    bypassed for full access &amp; testing
+                  </span>
+                ) : (
+                  <span>
+                    <strong className="text-slate-900">30-Day Membership Active</strong> ·{' '}
+                    <span className="font-mono tabular-nums font-semibold text-emerald-800">
+                      {subSnapshot.remainingDays} days remaining
+                    </span>{' '}
+                    (Expires{' '}
+                    <span className="font-mono tabular-nums">
+                      {subSnapshot.record
+                        ? new Date(subSnapshot.record.expiresAt).toLocaleDateString()
+                        : ''}
+                    </span>
+                    )
+                  </span>
+                )}
+              </div>
+              {isAdminAuthenticated && (
+                <button
+                  type="button"
+                  onClick={() => setShowAdminModal(true)}
+                  className="font-semibold text-emerald-800 hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  Open Admin Control Center
+                </button>
+              )}
             </div>
-          )}
-        </section>
 
-        <OverseasJobsSection
-          lang={lang}
-          jobs={overseasJobs}
-          loading={false}
-          onSelectJob={setActiveOverseasJob}
-        />
+            <NewJobsBanner
+              lang={lang}
+              matches={newMatches}
+              onViewMatches={handleViewMatchedNewJobs}
+              onDismiss={dismissBanner}
+            />
 
-        <PortalsAndGuideSection lang={lang} />
+            <HeroAiFinder
+              lang={lang}
+              onChangeLang={setLang}
+              selectedEducation={selectedEducation}
+              selectedProvince={selectedProvince}
+              selectedDepartment={selectedDepartment}
+              onSelectJob={setActiveJob}
+              isAdmin={isAdminAuthenticated}
+              onSaveAiJob={handleSaveAiJobToPortal}
+              savingAiId={savingAiId}
+            />
+
+            <FilterToolbar
+              lang={lang}
+              selectedEducation={selectedEducation}
+              onSelectEducation={setSelectedEducation}
+              selectedProvince={selectedProvince}
+              onSelectProvince={setSelectedProvince}
+              selectedDepartment={selectedDepartment}
+              onSelectDepartment={setSelectedDepartment}
+              selectedSector={selectedSector}
+              onSelectSector={setSelectedSector}
+              keyword={keyword}
+              onKeywordChange={setKeyword}
+              countsByEducation={countsByEducation}
+              totalFiltered={filteredJobs.length}
+              onReset={resetAllFilters}
+            />
+
+            {/* Jobs Grid */}
+            <section aria-label="Job Listings">
+              {filteredJobs.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
+                  <h3 className="text-base font-bold text-slate-900">{t.emptyTitle}</h3>
+                  <p className="text-sm text-slate-600 max-w-md mx-auto">{t.emptyDesc}</p>
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    className="min-h-[42px] px-5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold cursor-pointer"
+                  >
+                    {t.resetFilters}
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {filteredJobs.map((job) => (
+                    <JobCard key={job.id} job={job} lang={lang} onSelect={setActiveJob} />
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <OverseasJobsSection
+              lang={lang}
+              jobs={overseasJobs}
+              loading={false}
+              onSelectJob={setActiveOverseasJob}
+            />
+
+            <JattAiEcosystemSection lang={lang} apps={ecosystemApps} />
+
+            <PortalsAndGuideSection lang={lang} />
+          </>
+        )}
       </main>
 
       <footer className="border-t border-slate-200 bg-white mt-12">
@@ -250,13 +400,16 @@ export default function App() {
         </div>
       )}
 
-      <JobDetailModal job={activeJob} lang={lang} onClose={() => setActiveJob(null)} />
-
-      <OverseasJobModal
-        job={activeOverseasJob}
-        lang={lang}
-        onClose={() => setActiveOverseasJob(null)}
-      />
+      {!isLocked && (
+        <>
+          <JobDetailModal job={activeJob} lang={lang} onClose={() => setActiveJob(null)} />
+          <OverseasJobModal
+            job={activeOverseasJob}
+            lang={lang}
+            onClose={() => setActiveOverseasJob(null)}
+          />
+        </>
+      )}
 
       <InstallGuideModal
         open={showInstallGuide}
@@ -283,6 +436,9 @@ export default function App() {
         onLogout={() => setIsAdminAuthenticated(false)}
         jobs={jobs}
         onJobsChanged={refreshLocalJobs}
+        ecosystemApps={ecosystemApps}
+        onEcosystemChanged={setEcosystemApps}
+        onSubscriptionChanged={refreshSubscription}
       />
     </div>
   );
