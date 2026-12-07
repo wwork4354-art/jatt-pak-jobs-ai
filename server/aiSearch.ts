@@ -10,6 +10,13 @@ import type {
 } from '../src/types/jobs.ts';
 import { sanitizeHttpUrl } from './jobsStore.ts';
 
+interface JobSearchParams {
+  query: string;
+  education?: string;
+  province?: string;
+  department?: string;
+}
+
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
@@ -23,6 +30,15 @@ function getGeminiClient(): GoogleGenAI {
       },
     },
   });
+}
+
+function getGroqApiKey(): string {
+  const apiKey =
+    process.env.GROQ_API_KEY?.trim() || process.env.VITE_GROQ_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error('GROQ_API_KEY is not configured in server environment.');
+  }
+  return apiKey;
 }
 
 function normalizeEducation(val: unknown): EducationLevel {
@@ -75,15 +91,8 @@ function extractJsonBlock(text: string): Record<string, unknown> | null {
   }
 }
 
-export async function searchLatestPakistaniJobs(params: {
-  query: string;
-  education?: string;
-  province?: string;
-  department?: string;
-}): Promise<AiJobSearchResponse> {
-  const ai = getGeminiClient();
+function buildSearchPrompt(params: JobSearchParams): string {
   const today = new Date().toISOString().slice(0, 10);
-
   const filterHints = [
     params.education && params.education !== 'All' ? `Education: ${params.education}` : '',
     params.province && params.province !== 'All' ? `Province: ${params.province}` : '',
@@ -92,71 +101,49 @@ export async function searchLatestPakistaniJobs(params: {
     .filter(Boolean)
     .join(', ');
 
-  const prompt = `Search Google for real, current Pakistani Government and Private job openings matching:
+  return `Find current Pakistani Government, Private, or Overseas job openings for Pakistani citizens matching:
 Query: "${params.query}"
 ${filterHints ? `Filters: ${filterHints}` : ''}
 Today's date: ${today}.
 
-Find up to 6 real, active or recently announced Pakistani jobs from official portals (PPSC, FPSC, NTS, ETEA, SPSC, BPSC, Pak Army, Police, Banks, Dawn/Rozee/govt portals).
+Find up to 6 real, active or recurring Pakistani / Overseas openings from official portals (PPSC, FPSC, NTS, ETEA, SPSC, BPSC, Pak Army, Police, Banks, OEC Pakistan, BE&OE, Bayt, GulfTalent, LinkedIn).
 Return ONLY a valid JSON object (no extra commentary before or after) with this exact structure:
 {
-  "summary": "Brief 1-2 sentence overview of what live openings were found for this search in Pakistan.",
+  "summary": "Brief 1-2 sentence overview of what openings match this search.",
   "jobs": [
     {
       "title": "Exact job title and scale if any",
       "titleUrdu": "Short Urdu translation of title",
       "department": "One of: PPSC, FPSC, NTS, Police, Army, Education, Health, Banks, Other",
-      "organization": "Official department or company name",
+      "organization": "Official department, portal, or company name",
       "sector": "Government or Private",
       "education": "One of: Middle, Matric, FA / FSc, BA / BSc, BS / Master, Diploma / Technical",
       "province": "One of: Punjab, Sindh, KPK, Balochistan, Islamabad",
-      "city": "City or All Pakistan",
-      "lastDate": "Closing date e.g. 2026-12-30 or As per ad",
+      "city": "City, Country (if overseas), or All Pakistan",
+      "lastDate": "Closing date e.g. 2026-12-30 or Check Official Portal",
       "ageLimit": "Age range e.g. 18 - 30 Years",
-      "vacancies": "Number of seats if mentioned",
+      "vacancies": "Number of seats if known",
       "scaleOrSalary": "BPS scale or monthly salary",
       "eligibility": "Clear 1-2 sentence eligibility criteria in English",
       "eligibilityUrdu": "Short Urdu translation of eligibility",
       "requiredDocuments": ["CNIC", "Domicile", "Educational Certificates"],
       "stepsEnglish": ["Step 1...", "Step 2...", "Step 3..."],
       "stepsRomanUrdu": ["Step 1 in simple Roman Urdu...", "Step 2..."],
-      "applyUrl": "Official https:// application or portal URL from search results"
+      "applyUrl": "Official https:// application or portal URL (e.g. https://www.ppsc.gop.pk, https://www.fpsc.gov.pk, https://oec.gov.pk)"
     }
   ]
 }`;
+}
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: prompt,
-    config: {
-      tools: [{ googleSearch: {} }],
-      systemInstruction:
-        'You are a Pakistani career and recruitment research assistant. Use Google Search to locate real, verified Pakistani job announcements and official application portals. Never invent fake URLs—use only official department URLs or verified source links returned by search. Output clean JSON.',
-    },
-  });
-
-  const rawText = response.text ?? '';
-  const parsed = extractJsonBlock(rawText);
-
-  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-  const sourcesMap = new Map<string, GroundingSource>();
-  for (const chunk of chunks) {
-    const uri = chunk?.web?.uri;
-    const title = chunk?.web?.title;
-    if (uri) {
-      const safe = sanitizeHttpUrl(uri);
-      if (safe && !sourcesMap.has(safe)) {
-        sourcesMap.set(safe, {
-          title: (title && title.trim()) || new URL(safe).hostname,
-          uri: safe,
-        });
-      }
-    }
-  }
-  const sources = Array.from(sourcesMap.values()).slice(0, 8);
+function normalizeJobsResponse(
+  parsed: Record<string, unknown> | null,
+  rawText: string,
+  sources: GroundingSource[],
+  query: string
+): AiJobSearchResponse {
   const fallbackSourceUrl = sources[0]?.uri || 'https://www.fpsc.gov.pk';
-
   const rawJobs = Array.isArray(parsed?.jobs) ? parsed.jobs : [];
+
   const jobs: JobListing[] = rawJobs
     .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
     .slice(0, 8)
@@ -214,11 +201,158 @@ Return ONLY a valid JSON object (no extra commentary before or after) with this 
     typeof parsed?.summary === 'string' && parsed.summary.trim()
       ? parsed.summary.trim()
       : rawText.slice(0, 320).trim() ||
-        `Found ${jobs.length} live job matches across Pakistan for "${params.query}".`;
+        `Found ${jobs.length} job matches for "${query}".`;
 
   return {
     summary,
     jobs,
     sources,
   };
+}
+
+async function searchWithGemini(params: JobSearchParams): Promise<AiJobSearchResponse> {
+  const ai = getGeminiClient();
+  const prompt = buildSearchPrompt(params);
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: prompt,
+    config: {
+      tools: [{ googleSearch: {} }],
+      systemInstruction:
+        'You are a Pakistani career and recruitment research assistant. Use Google Search to locate real, verified Pakistani and Overseas job announcements and official application portals. Never invent fake URLs—use only official department URLs or verified source links returned by search. Output clean JSON.',
+    },
+  });
+
+  const rawText = response.text ?? '';
+  const parsed = extractJsonBlock(rawText);
+
+  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+  const sourcesMap = new Map<string, GroundingSource>();
+  for (const chunk of chunks) {
+    const uri = chunk?.web?.uri;
+    const title = chunk?.web?.title;
+    if (uri) {
+      const safe = sanitizeHttpUrl(uri);
+      if (safe && !sourcesMap.has(safe)) {
+        sourcesMap.set(safe, {
+          title: (title && title.trim()) || new URL(safe).hostname,
+          uri: safe,
+        });
+      }
+    }
+  }
+  const sources = Array.from(sourcesMap.values()).slice(0, 8);
+
+  if (!parsed && !rawText.trim()) {
+    throw new Error('Gemini returned an empty response.');
+  }
+
+  return normalizeJobsResponse(parsed, rawText, sources, params.query);
+}
+
+const DEFAULT_OFFICIAL_SOURCES: GroundingSource[] = [
+  { title: 'FPSC Official Portal', uri: 'https://www.fpsc.gov.pk' },
+  { title: 'PPSC Official Portal', uri: 'https://www.ppsc.gop.pk' },
+  { title: 'NTS Pakistan', uri: 'https://www.nts.org.pk' },
+  { title: 'OEC Overseas Portal', uri: 'https://oec.gov.pk' },
+];
+
+async function searchWithGroq(params: JobSearchParams): Promise<AiJobSearchResponse> {
+  const groqKey = getGroqApiKey();
+  const prompt = buildSearchPrompt(params);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${groqKey}`,
+      },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        response_format: { type: 'json_object' },
+        temperature: 0.3,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are a Pakistani career and recruitment assistant. Provide accurate, practical Pakistani Government, Private, and Overseas job guidance using only official Pakistani and international recruitment portals (ppsc.gop.pk, fpsc.gov.pk, nts.org.pk, joinpakarmy.gov.pk, punjabpolice.gov.pk, oec.gov.pk, beoe.gov.pk, bayt.com, gulftalent.com, linkedin.com). Output ONLY valid JSON matching the requested schema.',
+          },
+          {
+            role: 'user',
+            content: prompt,
+          },
+        ],
+      }),
+      signal: controller.signal,
+    });
+
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string } }[];
+      error?: { message?: string };
+    };
+
+    if (!res.ok) {
+      throw new Error(data?.error?.message || `Groq API error (${res.status}).`);
+    }
+
+    const rawText = data?.choices?.[0]?.message?.content ?? '';
+    const parsed = extractJsonBlock(rawText);
+    if (!parsed) {
+      throw new Error('Groq returned an invalid JSON response.');
+    }
+
+    // Collect official portal URLs referenced by the model or provide standard official portals
+    const sourcesMap = new Map<string, GroundingSource>();
+    const rawJobs = Array.isArray(parsed.jobs) ? parsed.jobs : [];
+    for (const item of rawJobs) {
+      if (item && typeof item === 'object' && typeof (item as Record<string, unknown>).applyUrl === 'string') {
+        const safe = sanitizeHttpUrl((item as Record<string, unknown>).applyUrl as string);
+        if (safe && !sourcesMap.has(safe)) {
+          sourcesMap.set(safe, { title: new URL(safe).hostname, uri: safe });
+        }
+      }
+    }
+    for (const fallback of DEFAULT_OFFICIAL_SOURCES) {
+      if (sourcesMap.size >= 4) break;
+      if (!sourcesMap.has(fallback.uri)) {
+        sourcesMap.set(fallback.uri, fallback);
+      }
+    }
+
+    return normalizeJobsResponse(
+      parsed,
+      rawText,
+      Array.from(sourcesMap.values()).slice(0, 6),
+      params.query
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function searchLatestPakistaniJobs(
+  params: JobSearchParams
+): Promise<AiJobSearchResponse> {
+  try {
+    return await searchWithGemini(params);
+  } catch (geminiErr) {
+    const geminiMsg =
+      geminiErr instanceof Error ? geminiErr.message : 'Primary Gemini search failed.';
+    console.warn('[aiSearch] Primary Gemini unavailable, falling back to Groq:', geminiMsg);
+
+    try {
+      return await searchWithGroq(params);
+    } catch (groqErr) {
+      const groqMsg =
+        groqErr instanceof Error ? groqErr.message : 'Backup Groq search failed.';
+      throw new Error(
+        `Unable to complete AI job search. Primary error: ${geminiMsg} | Backup error: ${groqMsg}`
+      );
+    }
+  }
 }

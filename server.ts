@@ -65,7 +65,11 @@ async function startServer() {
       const message =
         error instanceof Error ? error.message : 'Unable to fetch live AI job results.';
       const status =
-        message.includes('GEMINI_API_KEY') || message.includes('API_KEY_INVALID') ? 503 : 500;
+        message.includes('GEMINI_API_KEY') ||
+        message.includes('GROQ_API_KEY') ||
+        message.includes('API_KEY_INVALID')
+          ? 503
+          : 500;
       res.status(status).json({ error: message });
     }
   });
