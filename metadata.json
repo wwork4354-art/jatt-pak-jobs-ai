@@ -1,0 +1,6 @@
+{
+  "name": "Jatt Pak Jobs AI",
+  "description": "Modern Pakistani Government and Private Jobs Portal and PWA with Urdu & English support, education-level filters, step-by-step apply guides, and Gemini live job search.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
