@@ -3,13 +3,16 @@ import { WifiOff } from 'lucide-react';
 import { FilterToolbar } from './components/FilterToolbar';
 import { HeroAiFinder } from './components/HeroAiFinder';
 import { InstallGuideModal } from './components/InstallGuideModal';
+import { JobAlertsModal } from './components/JobAlertsModal';
 import { JobCard } from './components/JobCard';
 import { JobDetailModal } from './components/JobDetailModal';
+import { NewJobsBanner } from './components/NewJobsBanner';
 import { OverseasJobModal } from './components/OverseasJobModal';
 import { OverseasJobsSection } from './components/OverseasJobsSection';
 import { PortalsAndGuideSection } from './components/PortalsAndGuideSection';
 import { StealthAdminModal } from './components/StealthAdminModal';
 import { TopBar } from './components/TopBar';
+import { useJobAlerts } from './hooks/useJobAlerts';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import { TRANSLATIONS, type Language } from './i18n/translations';
 import {
@@ -40,6 +43,7 @@ export default function App() {
 
   const [activeJob, setActiveJob] = useState<JobListing | null>(null);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
+  const [showAlertsModal, setShowAlertsModal] = useState(false);
 
   // Stealth Admin Panel state (token kept strictly in React memory)
   const [showAdminModal, setShowAdminModal] = useState(false);
@@ -49,6 +53,16 @@ export default function App() {
   const { isInstalled, isIOS, install } = usePWAInstall();
   const isOnline = useOnlineStatus();
   const t = TRANSLATIONS[lang];
+
+  const {
+    prefs: alertPrefs,
+    permission: notificationPermission,
+    newMatches,
+    requestPermission,
+    savePreferences: saveAlertPreferences,
+    dismissBanner,
+    sendTestAlert,
+  } = useJobAlerts(jobs, overseasJobs, !loadingJobs && !loadingOverseas);
 
   const fetchJobs = useCallback(async () => {
     setLoadingJobs(true);
@@ -67,17 +81,57 @@ export default function App() {
     }
   }, []);
 
+  // Auto-load today's latest Pakistani (Matric, FA, BA, Govt) and Overseas (Saudi, UAE, OEC) jobs on startup
   useEffect(() => {
-    fetchJobs();
+    let cancelled = false;
+    setLoadingJobs(true);
     setLoadingOverseas(true);
-    fetch('/api/overseas-jobs')
-      .then((r) => (r.ok ? r.json() : { jobs: [] }))
-      .then((data: { jobs?: OverseasJobListing[] }) => {
-        setOverseasJobs(Array.isArray(data.jobs) ? data.jobs : []);
+    setJobsError(null);
+
+    fetch('/api/jobs/latest')
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Startup feed unavailable');
+        return (await res.json()) as {
+          jobs?: JobListing[];
+          overseasJobs?: OverseasJobListing[];
+        };
       })
-      .catch(() => setOverseasJobs([]))
-      .finally(() => setLoadingOverseas(false));
+      .then((feed) => {
+        if (cancelled) return;
+        setJobs(Array.isArray(feed.jobs) ? feed.jobs : []);
+        setOverseasJobs(Array.isArray(feed.overseasJobs) ? feed.overseasJobs : []);
+      })
+      .catch(async () => {
+        if (cancelled) return;
+        await fetchJobs();
+        try {
+          const r = await fetch('/api/overseas-jobs');
+          const data = r.ok ? ((await r.json()) as { jobs?: OverseasJobListing[] }) : { jobs: [] };
+          if (!cancelled) {
+            setOverseasJobs(Array.isArray(data.jobs) ? data.jobs : []);
+          }
+        } catch {
+          if (!cancelled) setOverseasJobs([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingJobs(false);
+          setLoadingOverseas(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [fetchJobs]);
+
+  const handleJobAlertsClick = async () => {
+    if (notificationPermission === 'default') {
+      await requestPermission();
+    }
+    setShowAlertsModal(true);
+  };
 
   const handleInstallClick = async () => {
     const result = await install();
@@ -157,16 +211,35 @@ export default function App() {
     setKeyword('');
   };
 
+  const handleViewMatchedNewJobs = (kind: 'local' | 'overseas') => {
+    if (kind === 'overseas') {
+      document.getElementById('overseas-jobs')?.scrollIntoView({ behavior: 'smooth' });
+    } else {
+      resetAllFilters();
+      document.getElementById('jobs-directory')?.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <TopBar
         lang={lang}
         isInstalled={isInstalled}
+        alertsEnabled={alertPrefs.enabled}
+        newAlertsCount={newMatches.length}
+        onJobAlertsClick={handleJobAlertsClick}
         onInstallClick={handleInstallClick}
         onSecretAdminTrigger={() => setShowAdminModal(true)}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
+        <NewJobsBanner
+          lang={lang}
+          matches={newMatches}
+          onViewMatches={handleViewMatchedNewJobs}
+          onDismiss={dismissBanner}
+        />
+
         <HeroAiFinder
           lang={lang}
           onChangeLang={setLang}
@@ -282,6 +355,17 @@ export default function App() {
         open={showInstallGuide}
         isIOS={isIOS}
         onClose={() => setShowInstallGuide(false)}
+      />
+
+      <JobAlertsModal
+        open={showAlertsModal}
+        lang={lang}
+        prefs={alertPrefs}
+        permission={notificationPermission}
+        onRequestPermission={requestPermission}
+        onSave={saveAlertPreferences}
+        onTestAlert={sendTestAlert}
+        onClose={() => setShowAlertsModal(false)}
       />
 
       <StealthAdminModal

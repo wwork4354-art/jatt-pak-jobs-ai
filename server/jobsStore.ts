@@ -507,9 +507,10 @@ function readJobsFile(): JobListing[] {
   try {
     const raw = fs.readFileSync(JOBS_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
+    if (Array.isArray(parsed) && parsed.length > 0) {
       return parsed as JobListing[];
     }
+    fs.writeFileSync(JOBS_FILE, JSON.stringify(SEED_JOBS, null, 2), 'utf-8');
     return [...SEED_JOBS];
   } catch {
     return [...SEED_JOBS];
@@ -527,6 +528,32 @@ export function getAllJobs(): JobListing[] {
   return readJobsFile().sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
+}
+
+export function mergeAutoDiscoveredJobs(incoming: JobListing[]): number {
+  if (!Array.isArray(incoming) || incoming.length === 0) return 0;
+  const existing = readJobsFile();
+  const existingTitles = new Set(existing.map((j) => j.title.trim().toLowerCase()));
+  let added = 0;
+
+  for (const item of incoming) {
+    const normTitle = item.title.trim().toLowerCase();
+    if (!normTitle || existingTitles.has(normTitle)) continue;
+    existingTitles.add(normTitle);
+    existing.unshift({
+      ...item,
+      id: item.id || `auto-${Date.now().toString(36)}-${added}`,
+      createdAt: item.createdAt || new Date().toISOString(),
+      isAiResult: false,
+    });
+    added += 1;
+    if (added >= 4) break;
+  }
+
+  if (added > 0) {
+    writeJobsFile(existing);
+  }
+  return added;
 }
 
 const VALID_EDUCATIONS: EducationLevel[] = [

@@ -19,6 +19,7 @@ import {
 } from './server/jobsStore.ts';
 import { getAllOverseasJobs } from './server/overseasStore.ts';
 import { searchLatestPakistaniJobs } from './server/aiSearch.ts';
+import { getStartupLatestFeed } from './server/startupFeed.ts';
 
 async function startServer() {
   const app = express();
@@ -37,6 +38,12 @@ async function startServer() {
   app.get('/api/overseas-jobs', (_req, res) => {
     const overseasJobs = getAllOverseasJobs();
     res.json({ jobs: overseasJobs });
+  });
+
+  // Startup Combined Auto-Load Feed (Pakistani + Overseas)
+  app.get('/api/jobs/latest', (_req, res) => {
+    const feed = getStartupLatestFeed();
+    res.json(feed);
   });
 
   // Gemini Live AI Job Search (Google Search Grounding)
@@ -64,10 +71,9 @@ async function startServer() {
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Unable to fetch live AI job results.';
-      const status =
-        message.includes('GEMINI_API_KEY') ||
-        message.includes('GROQ_API_KEY') ||
-        message.includes('API_KEY_INVALID')
+      const status = message.includes('429') || message.toLowerCase().includes('quota')
+        ? 429
+        : message.includes('API_KEY') || message.includes('Settings > Secrets')
           ? 503
           : 500;
       res.status(status).json({ error: message });

@@ -83,7 +83,7 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /\/api\/(jobs|overseas-jobs)$/i,
+              urlPattern: /\/api\/(jobs|jobs\/latest|overseas-jobs)$/i,
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'pakjobs-api-cache',

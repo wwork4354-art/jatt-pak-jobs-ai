@@ -34,11 +34,38 @@ function getGeminiClient(): GoogleGenAI {
 
 function getGroqApiKey(): string {
   const apiKey =
-    process.env.GROQ_API_KEY?.trim() || process.env.VITE_GROQ_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error('GROQ_API_KEY is not configured in server environment.');
+    process.env.GROQ_API_KEY?.trim() || process.env.VITE_GROQ_API_KEY?.trim() || '';
+  if (
+    !apiKey ||
+    apiKey === 'MY_GROQ_API_KEY' ||
+    apiKey.startsWith('MY_') ||
+    apiKey.length < 10
+  ) {
+    throw new Error('GROQ_API_KEY is not configured in Settings > Secrets.');
   }
   return apiKey;
+}
+
+function formatProviderError(err: unknown, provider: 'Gemini' | 'Groq'): string {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  if (raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED') || raw.toLowerCase().includes('quota')) {
+    return `${provider} API quota or rate limit reached (429).`;
+  }
+  if (raw.includes('API_KEY_INVALID') || raw.toLowerCase().includes('invalid api key')) {
+    return `${provider} API key is invalid or not set.`;
+  }
+  if (raw.includes('not configured')) {
+    return raw;
+  }
+  try {
+    const parsed = JSON.parse(raw) as { error?: { message?: string } };
+    if (parsed?.error?.message) {
+      return `${provider}: ${parsed.error.message}`;
+    }
+  } catch {
+    // not JSON
+  }
+  return `${provider}: ${raw.slice(0, 180)}`;
 }
 
 function normalizeEducation(val: unknown): EducationLevel {
@@ -341,17 +368,14 @@ export async function searchLatestPakistaniJobs(
   try {
     return await searchWithGemini(params);
   } catch (geminiErr) {
-    const geminiMsg =
-      geminiErr instanceof Error ? geminiErr.message : 'Primary Gemini search failed.';
-    console.warn('[aiSearch] Primary Gemini unavailable, falling back to Groq:', geminiMsg);
+    const geminiMsg = formatProviderError(geminiErr, 'Gemini');
 
     try {
       return await searchWithGroq(params);
     } catch (groqErr) {
-      const groqMsg =
-        groqErr instanceof Error ? groqErr.message : 'Backup Groq search failed.';
+      const groqMsg = formatProviderError(groqErr, 'Groq');
       throw new Error(
-        `Unable to complete AI job search. Primary error: ${geminiMsg} | Backup error: ${groqMsg}`
+        `${geminiMsg} Backup unavailable (${groqMsg}). Please check your GEMINI_API_KEY quota or add a valid GROQ_API_KEY in Settings > Secrets.`
       );
     }
   }
