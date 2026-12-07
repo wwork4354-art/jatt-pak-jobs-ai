@@ -140,23 +140,27 @@ function matchesLocalJob(job: JobListing, categories: AlertCategoryId[]): boolea
 }
 
 export async function dispatchBrowserNotification(title: string, body: string): Promise<boolean> {
-  if (typeof window === 'undefined' || !('Notification' in window)) {
-    return false;
-  }
-  if (Notification.permission !== 'granted') {
-    return false;
-  }
   try {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification(title, {
-          body,
-          icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
-          tag: 'jatt-pak-jobs-alert',
-        });
-        return true;
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') {
+      return false;
+    }
+    if (Notification.permission !== 'granted') {
+      return false;
+    }
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg && typeof reg.showNotification === 'function') {
+          await reg.showNotification(title, {
+            body,
+            icon: '/pwa-192x192.png',
+            badge: '/pwa-192x192.png',
+            tag: 'jatt-pak-jobs-alert',
+          });
+          return true;
+        }
+      } catch {
+        // Fallback to standard Notification constructor below if service worker is unavailable
       }
     }
     new Notification(title, {
@@ -171,10 +175,14 @@ export async function dispatchBrowserNotification(title: string, body: string): 
 }
 
 export function getBrowserNotificationPermission(): NotificationPermission | 'unsupported' {
-  if (typeof window === 'undefined' || !('Notification' in window)) {
+  try {
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') {
+      return 'unsupported';
+    }
+    return Notification.permission;
+  } catch {
     return 'unsupported';
   }
-  return Notification.permission;
 }
 
 export function useJobAlerts(
@@ -242,18 +250,22 @@ export function useJobAlerts(
   }, [loaded, prefs.enabled, prefs.categories, prefs.lastSeenIds, computeMatches]);
 
   const requestPermission = async (): Promise<NotificationPermission | 'unsupported'> => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      setPermission('unsupported');
-      return 'unsupported';
-    }
     try {
+      if (
+        typeof window === 'undefined' ||
+        typeof Notification === 'undefined' ||
+        typeof Notification.requestPermission !== 'function'
+      ) {
+        setPermission('unsupported');
+        return 'unsupported';
+      }
       const result = await Notification.requestPermission();
       setPermission(result);
       return result;
     } catch {
-      const current = Notification.permission;
-      setPermission(current);
-      return current;
+      const fallback = getBrowserNotificationPermission();
+      setPermission(fallback);
+      return fallback;
     }
   };
 
