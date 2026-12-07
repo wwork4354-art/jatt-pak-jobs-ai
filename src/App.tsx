@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ShieldCheck, WifiOff } from 'lucide-react';
+import { AppTrialPurchaseModal } from './components/AppTrialPurchaseModal';
 import { FilterToolbar } from './components/FilterToolbar';
 import { HeroAiFinder } from './components/HeroAiFinder';
 import { InstallGuideModal } from './components/InstallGuideModal';
 import { JattAiEcosystemSection } from './components/JattAiEcosystemSection';
+import { JattAiHubModal } from './components/JattAiHubModal';
+import { JattAiHubWelcomeBanner } from './components/JattAiHubWelcomeBanner';
 import { JobAlertsModal } from './components/JobAlertsModal';
 import { JobCard } from './components/JobCard';
 import { JobDetailModal } from './components/JobDetailModal';
@@ -35,6 +38,8 @@ import {
   type Sector,
 } from './types/jobs';
 
+const HUB_BANNER_DISMISSED_KEY = 'jpj_hub_banner_dismissed_v1';
+
 export default function App() {
   const [lang, setLang] = useState<Language>('en');
   const [jobs, setJobs] = useState<JobListing[]>(() => loadAllPakJobs());
@@ -51,6 +56,17 @@ export default function App() {
   const [activeJob, setActiveJob] = useState<JobListing | null>(null);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const [showAlertsModal, setShowAlertsModal] = useState(false);
+
+  // Jatt AI Apps Hub state
+  const [hubBannerDismissed, setHubBannerDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(HUB_BANNER_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [showHubModal, setShowHubModal] = useState(false);
+  const [activeOfferApp, setActiveOfferApp] = useState<EcosystemAppItem | null>(null);
 
   // Stealth Admin Panel & Subscription Paywall state
   const [showAdminModal, setShowAdminModal] = useState(false);
@@ -110,6 +126,15 @@ export default function App() {
     setJobs(loadAllPakJobs());
   }, []);
 
+  const handleDismissHubBanner = () => {
+    setHubBannerDismissed(true);
+    try {
+      window.localStorage.setItem(HUB_BANNER_DISMISSED_KEY, '1');
+    } catch {
+      // ignore
+    }
+  };
+
   const handleJobAlertsClick = async () => {
     if (notificationPermission === 'default') {
       await requestPermission();
@@ -139,8 +164,8 @@ export default function App() {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const handleOpenOurApps = () => {
-    scrollToElement('jatt-ai-ecosystem');
+  const handleOpenAllJattApps = () => {
+    scrollToElement('all-jatt-apps');
   };
 
   const handleNavigateJobs = (anchorId: string) => {
@@ -226,11 +251,21 @@ export default function App() {
         onJobAlertsClick={handleJobAlertsClick}
         onInstallClick={handleInstallClick}
         onSecretAdminTrigger={() => setShowAdminModal(true)}
-        onOpenOurApps={handleOpenOurApps}
+        onOpenOurApps={handleOpenAllJattApps}
         onNavigateJobs={handleNavigateJobs}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
+        {!hubBannerDismissed && (
+          <JattAiHubWelcomeBanner
+            lang={lang}
+            apps={ecosystemApps}
+            onOpenHubModal={() => setShowHubModal(true)}
+            onJumpToAllApps={handleOpenAllJattApps}
+            onDismiss={handleDismissHubBanner}
+          />
+        )}
+
         {isLocked ? (
           <>
             <div className="flex items-center justify-between gap-4">
@@ -270,10 +305,15 @@ export default function App() {
               lang={lang}
               subscriptionStatus={subSnapshot.status}
               onUnlocked={refreshSubscription}
-              onOpenOurApps={handleOpenOurApps}
+              onOpenOurApps={handleOpenAllJattApps}
             />
 
-            <JattAiEcosystemSection lang={lang} apps={ecosystemApps} />
+            <JattAiEcosystemSection
+              lang={lang}
+              apps={ecosystemApps}
+              onSelectOffer={setActiveOfferApp}
+              onOpenHubModal={() => setShowHubModal(true)}
+            />
           </>
         ) : (
           <>
@@ -379,7 +419,12 @@ export default function App() {
               onSelectJob={setActiveOverseasJob}
             />
 
-            <JattAiEcosystemSection lang={lang} apps={ecosystemApps} />
+            <JattAiEcosystemSection
+              lang={lang}
+              apps={ecosystemApps}
+              onSelectOffer={setActiveOfferApp}
+              onOpenHubModal={() => setShowHubModal(true)}
+            />
 
             <PortalsAndGuideSection lang={lang} />
           </>
@@ -410,6 +455,21 @@ export default function App() {
           />
         </>
       )}
+
+      <JattAiHubModal
+        open={showHubModal}
+        apps={ecosystemApps}
+        onClose={() => setShowHubModal(false)}
+        onSelectOffer={(app) => {
+          setShowHubModal(false);
+          setActiveOfferApp(app);
+        }}
+      />
+
+      <AppTrialPurchaseModal
+        app={activeOfferApp}
+        onClose={() => setActiveOfferApp(null)}
+      />
 
       <InstallGuideModal
         open={showInstallGuide}

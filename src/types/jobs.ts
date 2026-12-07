@@ -145,13 +145,17 @@ export interface GeneratedCodeRecord {
   createdAt: string;
 }
 
-export type EcosystemBadgeTone = 'free' | 'pro' | 'studio' | 'new';
+export type EcosystemBadgeTone = 'free' | 'paid' | 'trial';
+
+export type EcosystemTier = 'free' | 'paid' | 'trial';
 
 export interface EcosystemAppItem {
   id: string;
   name: string;
+  tier: EcosystemTier;
   badge: string;
   badgeTone: EcosystemBadgeTone;
+  priceLabel?: string;
   url: string;
   description: string;
 }

@@ -16,8 +16,9 @@ import {
   X,
 } from 'lucide-react';
 import {
+  getLaunchableUrl,
   resetEcosystemApps,
-  sanitizeExternalUrl,
+  sanitizeEditableAppUrl,
   saveEcosystemApps,
 } from '../services/ecosystemStore';
 import {
@@ -364,18 +365,21 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
     setAppsSaveNotice(null);
 
     for (const app of editableApps) {
-      if (app.url.trim() && !sanitizeExternalUrl(app.url)) {
+      const trimmed = app.url.trim();
+      if (trimmed && trimmed !== '#' && !getLaunchableUrl(trimmed)) {
         setAppsSaveError(
-          `Invalid URL for "${app.name}". Leave blank or enter a valid http:// or https:// link.`
+          `Invalid URL for "${app.name}". Enter "#" or a valid http:// / https:// link.`
         );
         return;
       }
     }
 
-    const saved = saveEcosystemApps(editableApps);
+    const saved = saveEcosystemApps(
+      editableApps.map((app) => ({ ...app, url: sanitizeEditableAppUrl(app.url) }))
+    );
     setEditableApps(saved);
     onEcosystemChanged(saved);
-    setAppsSaveNotice('All 5 Jatt AI Ecosystem app links & badges have been saved.');
+    setAppsSaveNotice('All 6 Jatt AI Hub app links & badges have been saved.');
   };
 
   const handleResetEcosystem = () => {
@@ -468,7 +472,7 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
               }`}
             >
               <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Manage App Links (5)</span>
+              <span>Edit App Links ({editableApps.length})</span>
             </button>
 
             <button
@@ -844,10 +848,10 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Manage App Links (Jatt AI Ecosystem)
+                    Edit App Links (All {editableApps.length} Jatt AI Apps)
                   </h3>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Paste or edit the direct launch URL and Free/Paid badge for all 5 official apps without touching code.
+                    Paste or update launch URLs (e.g. for Jatt VibeReels, Jatt Shree Screen, and all other apps) and Free/Paid/Trial badges anytime without touching code.
                   </p>
                 </div>
                 <button
@@ -889,17 +893,17 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Direct Launch URL (https://...)
+                          Direct Launch URL (https://... or #)
                         </label>
                         <input
-                          type="url"
+                          type="text"
                           value={app.url}
                           onChange={(e) => {
                             const next = [...editableApps];
                             next[index] = { ...app, url: e.target.value };
                             setEditableApps(next);
                           }}
-                          placeholder="Paste app URL e.g. https://your-app.vercel.app"
+                          placeholder="Paste app URL e.g. https://your-app.vercel.app or #"
                           className="w-full min-h-[40px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono"
                         />
                       </div>
@@ -946,7 +950,7 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
                   type="submit"
                   className="min-h-[44px] px-6 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold cursor-pointer"
                 >
-                  Save All 5 App Links
+                  Save All {editableApps.length} App Links
                 </button>
               </div>
             </form>

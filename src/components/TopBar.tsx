@@ -110,7 +110,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="md:hidden inline-flex items-center gap-1 min-h-[40px] px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-emerald-400 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Grid className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
-            <span>Our AI Apps</span>
+            <span>All Jatt Apps</span>
           </button>
 
           <button

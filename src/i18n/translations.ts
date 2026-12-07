@@ -6,7 +6,7 @@ export const TRANSLATIONS = {
     navOverseas: 'Overseas',
     navAiFinder: 'AI Finder',
     navPortals: 'Portals',
-    navOurAiApps: 'Our AI Apps',
+    navOurAiApps: 'All Jatt Apps',
     installApp: 'Install App',
     heroTitle: 'Latest Government & Private Jobs Across Pakistan',
     heroSubtitle:
@@ -63,7 +63,7 @@ export const TRANSLATIONS = {
     navOverseas: 'بیرون ملک',
     navAiFinder: 'AI تلاش',
     navPortals: 'پورٹلز',
-    navOurAiApps: 'ہماری AI ایپس',
+    navOurAiApps: 'تمام جٹ ایپس',
     installApp: 'ایپ انسٹال',
     heroTitle: 'پاکستان بھر کی تازہ ترین سرکاری اور پرائیویٹ نوکریاں',
     heroSubtitle:
