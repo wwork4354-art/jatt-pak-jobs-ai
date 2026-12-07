@@ -1,10 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, LogOut, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
+  claimClientAdminPassword,
+  deleteLocalJob,
+  getClientAdminMode,
+  saveLocalJob,
+  verifyClientAdminPassword,
+} from '../services/localJobsStore';
+import {
   DEPARTMENTS,
   EDUCATION_LEVELS,
   PROVINCES,
-  type AdminStatusResponse,
+  type AdminAuthMode,
   type Department,
   type EducationLevel,
   type JobListing,
@@ -15,11 +22,11 @@ import {
 interface StealthAdminModalProps {
   open: boolean;
   onClose: () => void;
-  token: string | null;
-  onAuthenticated: (token: string) => void;
+  isAuthenticated: boolean;
+  onAuthenticated: () => void;
   onLogout: () => void;
   jobs: JobListing[];
-  onJobsChanged: () => Promise<void>;
+  onJobsChanged: () => void;
 }
 
 interface JobFormState {
@@ -58,7 +65,8 @@ const EMPTY_FORM: JobFormState = {
   scaleOrSalary: '',
   eligibility: '',
   eligibilityUrdu: '',
-  requiredDocumentsText: 'Original CNIC\nDomicile Certificate\nEducational Certificates\n2 Passport Photos',
+  requiredDocumentsText:
+    'Original CNIC\nDomicile Certificate\nEducational Certificates\n2 Passport Photos',
   stepsEnglishText:
     'Visit the official department website and open the online application portal.\nFill in your personal and educational details and pay the challan fee if required.\nSubmit the form before the closing date and keep your receipt safe.',
   stepsRomanUrduText:
@@ -92,13 +100,13 @@ function jobToForm(job: JobListing): JobFormState {
 export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
   open,
   onClose,
-  token,
+  isAuthenticated,
   onAuthenticated,
   onLogout,
   jobs,
   onJobsChanged,
 }) => {
-  const [status, setStatus] = useState<AdminStatusResponse | null>(null);
+  const [authMode, setAuthMode] = useState<AdminAuthMode>('unclaimed');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -108,17 +116,13 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<JobFormState>(EMPTY_FORM);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setAuthError(null);
     setPassword('');
     setConfirmPassword('');
-    fetch('/api/admin/status')
-      .then((r) => r.json())
-      .then((d: AdminStatusResponse) => setStatus(d))
-      .catch(() => setStatus({ configured: true, mode: 'env' }));
+    setAuthMode(getClientAdminMode());
   }, [open]);
 
   if (!open) return null;
@@ -128,17 +132,12 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
     setAuthError(null);
     setAuthLoading(true);
     try {
-      const res = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Login failed.');
+      const ok = await verifyClientAdminPassword(password);
+      if (!ok) {
+        throw new Error('Incorrect admin password.');
       }
       setPassword('');
-      onAuthenticated(data.token);
+      onAuthenticated();
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Login failed.');
     } finally {
@@ -159,18 +158,14 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
     }
     setAuthLoading(true);
     try {
-      const res = await fetch('/api/admin/setup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Setup failed.');
+      const outcome = await claimClientAdminPassword(password);
+      if (!outcome.ok) {
+        throw new Error(outcome.error);
       }
       setPassword('');
       setConfirmPassword('');
-      onAuthenticated(data.token);
+      setAuthMode('claimed');
+      onAuthenticated();
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Setup failed.');
     } finally {
@@ -178,89 +173,68 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
     }
   };
 
-  const handleSaveJob = async (e: React.FormEvent) => {
+  const handleSaveJob = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token) return;
-    setSaving(true);
     setSaveError(null);
 
-    const payload = {
-      title: form.title,
-      titleUrdu: form.titleUrdu,
-      department: form.department,
-      organization: form.organization,
-      sector: form.sector,
-      education: form.education,
-      province: form.province,
-      city: form.city,
-      lastDate: form.lastDate,
-      ageLimit: form.ageLimit,
-      vacancies: form.vacancies,
-      scaleOrSalary: form.scaleOrSalary,
-      eligibility: form.eligibility,
-      eligibilityUrdu: form.eligibilityUrdu,
-      requiredDocuments: form.requiredDocumentsText
-        .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      stepsEnglish: form.stepsEnglishText
-        .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      stepsRomanUrdu: form.stepsRomanUrduText
-        .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      applyUrl: form.applyUrl,
-    };
-
     try {
-      const url = editingJobId ? `/api/jobs/${encodeURIComponent(editingJobId)}` : '/api/jobs';
-      const method = editingJobId ? 'PUT' : 'POST';
-      const res = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (res.status === 401) {
-        onLogout();
-        throw new Error('Admin session expired. Please sign in again.');
-      }
-      if (!res.ok) {
-        throw new Error(data?.error || 'Failed to save job.');
-      }
-      await onJobsChanged();
-      setShowForm(false);
-      setEditingJobId(null);
-      setForm(EMPTY_FORM);
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Unable to save job.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDeleteJob = async (id: string) => {
-    if (!token) return;
-    try {
-      const res = await fetch(`/api/jobs/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 401) {
-        onLogout();
-        return;
-      }
-      if (res.ok) {
-        await onJobsChanged();
+      const url = new URL(form.applyUrl.trim());
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        throw new Error('Apply URL must start with http:// or https://');
       }
     } catch {
-      // ignore transient error
+      setSaveError('Please enter a valid Apply URL (https://...).');
+      return;
     }
+
+    const toLines = (txt: string, fallback: string[]) => {
+      const lines = txt
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      return lines.length > 0 ? lines : fallback;
+    };
+
+    saveLocalJob(
+      {
+        title: form.title.trim(),
+        titleUrdu: form.titleUrdu.trim() || undefined,
+        department: form.department,
+        organization: form.organization.trim(),
+        sector: form.sector,
+        education: form.education,
+        province: form.province,
+        city: form.city.trim(),
+        lastDate: form.lastDate.trim(),
+        ageLimit: form.ageLimit.trim() || '18 – 30 Years',
+        vacancies: form.vacancies.trim() || undefined,
+        scaleOrSalary: form.scaleOrSalary.trim() || undefined,
+        eligibility: form.eligibility.trim(),
+        eligibilityUrdu: form.eligibilityUrdu.trim() || undefined,
+        requiredDocuments: toLines(form.requiredDocumentsText, [
+          'Original CNIC',
+          'Domicile Certificate',
+        ]),
+        stepsEnglish: toLines(form.stepsEnglishText, [
+          'Visit the official portal and complete the online application form.',
+        ]),
+        stepsRomanUrdu: toLines(form.stepsRomanUrduText, [
+          'Official portal par ja kar online form fill karein.',
+        ]),
+        applyUrl: form.applyUrl.trim(),
+      },
+      editingJobId
+    );
+
+    onJobsChanged();
+    setShowForm(false);
+    setEditingJobId(null);
+    setForm(EMPTY_FORM);
+  };
+
+  const handleDeleteJob = (id: string) => {
+    deleteLocalJob(id);
+    onJobsChanged();
   };
 
   return (
@@ -279,7 +253,7 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {token && (
+            {isAuthenticated && (
               <button
                 type="button"
                 onClick={onLogout}
@@ -302,17 +276,17 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6">
-          {!token ? (
-            status?.mode === 'unclaimed' ? (
+          {!isAuthenticated ? (
+            authMode === 'unclaimed' ? (
               <form onSubmit={handleSetup} className="max-w-md mx-auto space-y-4 py-4">
                 <div className="space-y-1">
                   <h3 className="text-base font-bold text-slate-900">
                     Set Initial Admin Password
                   </h3>
                   <p className="text-xs text-slate-600 leading-relaxed">
-                    No <code className="font-mono">ADMIN_PASSWORD</code> environment secret is set
-                    yet. Claim a one-time owner password (min 8 characters) to manage job listings,
-                    or configure <code className="font-mono">ADMIN_PASSWORD</code> in Settings.
+                    Claim an owner password (min 8 characters) to add, edit, or delete job
+                    listings, or set <code className="font-mono">VITE_ADMIN_PASSWORD</code> in your
+                    environment settings.
                   </p>
                 </div>
 
@@ -384,7 +358,7 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
                     autoFocus
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter ADMIN_PASSWORD"
+                    placeholder="Enter Admin Password"
                     className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-700"
                   />
                 </div>
@@ -651,10 +625,9 @@ export const StealthAdminModal: React.FC<StealthAdminModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
-                  className="min-h-[42px] px-5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+                  className="min-h-[42px] px-5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold cursor-pointer"
                 >
-                  {saving ? 'Saving...' : editingJobId ? 'Update Job' : 'Publish Job'}
+                  {editingJobId ? 'Update Job' : 'Publish Job'}
                 </button>
               </div>
             </form>

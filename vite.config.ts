@@ -82,20 +82,6 @@ export default defineConfig(() => {
                 },
               },
             },
-            {
-              urlPattern: /\/api\/(jobs|jobs\/latest|overseas-jobs)$/i,
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'pakjobs-api-cache',
-                expiration: {
-                  maxEntries: 5,
-                  maxAgeSeconds: 60 * 60 * 24,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
           ],
         },
         devOptions: {
