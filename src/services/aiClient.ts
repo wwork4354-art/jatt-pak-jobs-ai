@@ -16,13 +16,19 @@ export interface ClientJobSearchParams {
   department?: string;
 }
 
+function sanitizeEnvKey(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().replace(/^["']|["']$/g, '').trim();
+}
+
 function getEnvString(key: 'GEMINI_API_KEY' | 'GROQ_API_KEY'): string {
   const fromVite =
     key === 'GEMINI_API_KEY'
       ? import.meta.env.VITE_GEMINI_API_KEY
       : import.meta.env.VITE_GROQ_API_KEY;
-  if (typeof fromVite === 'string' && fromVite.trim()) {
-    return fromVite.trim();
+  const cleanedVite = sanitizeEnvKey(fromVite);
+  if (cleanedVite) {
+    return cleanedVite;
   }
   try {
     if (typeof process !== 'undefined' && process.env) {
@@ -30,8 +36,9 @@ function getEnvString(key: 'GEMINI_API_KEY' | 'GROQ_API_KEY'): string {
         key === 'GEMINI_API_KEY'
           ? process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY
           : process.env.GROQ_API_KEY || process.env.VITE_GROQ_API_KEY;
-      if (typeof fromProcess === 'string' && fromProcess.trim()) {
-        return fromProcess.trim();
+      const cleanedProcess = sanitizeEnvKey(fromProcess);
+      if (cleanedProcess) {
+        return cleanedProcess;
       }
     }
   } catch {
@@ -225,17 +232,15 @@ function normalizeJobsResponse(
 }
 
 function formatProviderError(err: unknown, provider: 'Gemini' | 'Groq'): string {
-  const raw = err instanceof Error ? err.message : String(err || '');
+  const raw = (err instanceof Error ? err.message : String(err || '')).trim();
+  if (!raw) return `${provider} request failed with an unknown error.`;
+  if (raw.startsWith(provider) || raw.includes('VITE_')) {
+    return raw.slice(0, 500);
+  }
   if (raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED') || raw.toLowerCase().includes('quota')) {
-    return `${provider} API quota or rate limit reached.`;
+    return `${provider} quota/rate limit reached (429): ${raw.slice(0, 200)}`;
   }
-  if (raw.includes('API_KEY_INVALID') || raw.toLowerCase().includes('invalid api key')) {
-    return `${provider} API key is invalid or not set.`;
-  }
-  if (raw.includes('not configured')) {
-    return raw;
-  }
-  return `${provider}: ${raw.slice(0, 140)}`;
+  return `${provider}: ${raw.slice(0, 320)}`;
 }
 
 async function searchWithGeminiClient(params: ClientJobSearchParams): Promise<AiJobSearchResponse> {
@@ -291,12 +296,21 @@ const DEFAULT_OFFICIAL_SOURCES: GroundingSource[] = [
   { title: 'OEC Overseas Portal', uri: 'https://oec.gov.pk' },
 ];
 
-async function searchWithGroqClient(params: ClientJobSearchParams): Promise<AiJobSearchResponse> {
-  const groqKey = getEnvString('GROQ_API_KEY');
-  if (isPlaceholderKey(groqKey)) {
-    throw new Error('VITE_GROQ_API_KEY is not configured.');
-  }
+const GROQ_MODELS = ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile'] as const;
 
+class GroqHttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function callGroqModel(
+  groqKey: string,
+  model: (typeof GROQ_MODELS)[number],
+  params: ClientJobSearchParams
+): Promise<AiJobSearchResponse> {
   const prompt = buildSearchPrompt(params);
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 20000);
@@ -309,7 +323,7 @@ async function searchWithGroqClient(params: ClientJobSearchParams): Promise<AiJo
         Authorization: `Bearer ${groqKey}`,
       },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model,
         response_format: { type: 'json_object' },
         temperature: 0.3,
         messages: [
@@ -327,19 +341,27 @@ async function searchWithGroqClient(params: ClientJobSearchParams): Promise<AiJo
       signal: controller.signal,
     });
 
-    const data = (await res.json()) as {
+    const rawBody = await res.text();
+    let data: {
       choices?: { message?: { content?: string } }[];
-      error?: { message?: string };
-    };
+      error?: { message?: string; type?: string; code?: string };
+    } | null = null;
+
+    try {
+      data = JSON.parse(rawBody);
+    } catch {
+      data = null;
+    }
 
     if (!res.ok) {
-      throw new Error(data?.error?.message || `Groq API error (${res.status}).`);
+      const apiMsg = data?.error?.message || rawBody.slice(0, 160) || res.statusText || 'Request failed';
+      throw new GroqHttpError(res.status, `HTTP ${res.status} (${model}): ${apiMsg}`);
     }
 
     const rawText = data?.choices?.[0]?.message?.content ?? '';
     const parsed = extractJsonBlock(rawText);
     if (!parsed) {
-      throw new Error('Groq returned an invalid JSON response.');
+      throw new Error(`Groq (${model}) returned invalid JSON output.`);
     }
 
     const sourcesMap = new Map<string, GroundingSource>();
@@ -369,9 +391,37 @@ async function searchWithGroqClient(params: ClientJobSearchParams): Promise<AiJo
       Array.from(sourcesMap.values()).slice(0, 6),
       params.query
     );
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(`Groq (${model}) request timed out after 20s.`);
+    }
+    throw err;
   } finally {
     window.clearTimeout(timer);
   }
+}
+
+async function searchWithGroqClient(params: ClientJobSearchParams): Promise<AiJobSearchResponse> {
+  const groqKey = getEnvString('GROQ_API_KEY');
+  if (isPlaceholderKey(groqKey)) {
+    throw new Error('VITE_GROQ_API_KEY is missing or invalid in environment variables.');
+  }
+
+  const errors: string[] = [];
+  for (const model of GROQ_MODELS) {
+    try {
+      return await callGroqModel(groqKey, model, params);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || 'Unknown Groq error');
+      errors.push(msg);
+      // Do not retry secondary model if API key itself is unauthorized (401/403)
+      if (err instanceof GroqHttpError && (err.status === 401 || err.status === 403)) {
+        throw new Error(`Groq auth error — ${msg}`);
+      }
+    }
+  }
+
+  throw new Error(`Groq failed across models: ${errors.join(' | ')}`);
 }
 
 export async function searchLatestJobsClient(
@@ -386,7 +436,7 @@ export async function searchLatestJobsClient(
     } catch (groqErr) {
       const groqMsg = formatProviderError(groqErr, 'Groq');
       throw new Error(
-        `${geminiMsg} Fallback unavailable (${groqMsg}). Add VITE_GEMINI_API_KEY or VITE_GROQ_API_KEY in your environment variables.`
+        `${geminiMsg} | Groq fallback failed: ${groqMsg}`
       );
     }
   }
