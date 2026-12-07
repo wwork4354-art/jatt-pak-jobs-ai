@@ -2,6 +2,10 @@ import React, { useState } from 'react';
 import { ExternalLink, Globe, Loader2, Search, X } from 'lucide-react';
 import type { Language } from '../i18n/translations';
 import { TRANSLATIONS } from '../i18n/translations';
+import {
+  hasClientOpenRouterKey,
+  searchWithClientOpenRouter,
+} from '../services/openRouterClient';
 import type { AiJobSearchResponse, JobListing } from '../types/jobs';
 import { JobCard } from './JobCard';
 
@@ -48,24 +52,58 @@ export const HeroAiFinder: React.FC<HeroAiFinderProps> = ({
     setLoading(true);
     setError(null);
 
+    const searchParams = {
+      query: trimmed,
+      education: selectedEducation,
+      province: selectedProvince,
+      department: selectedDepartment,
+    };
+
+    let clientError: string | null = null;
+
+    // 1. Primary on static hosting (Vercel) & client: direct OpenRouter call via VITE_OPENROUTER_API_KEY
+    if (hasClientOpenRouterKey()) {
+      try {
+        const directPayload = await searchWithClientOpenRouter(searchParams);
+        setResults(directPayload);
+        setLoading(false);
+        return;
+      } catch (err) {
+        clientError = err instanceof Error ? err.message : 'OpenRouter request failed.';
+      }
+    }
+
+    // 2. Fallback to backend /api/ai/find-jobs when Express server is available (Gemini + Groq + Server OpenRouter)
     try {
       const res = await fetch('/api/ai/find-jobs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: trimmed,
-          education: selectedEducation,
-          province: selectedProvince,
-          department: selectedDepartment,
-        }),
+        body: JSON.stringify(searchParams),
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          clientError ||
+            'VITE_OPENROUTER_API_KEY is not configured in environment variables for static hosting.'
+        );
+      }
       const payload = (await res.json()) as AiJobSearchResponse & { error?: string };
       if (!res.ok) {
-        throw new Error(payload?.error || `AI search request failed (HTTP ${res.status}).`);
+        throw new Error(
+          clientError
+            ? `${clientError} | ${payload?.error || `HTTP ${res.status}`}`
+            : payload?.error || `AI search request failed (HTTP ${res.status}).`
+        );
       }
       setResults(payload);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to reach AI job search service.');
+      const serverMsg =
+        err instanceof Error ? err.message : 'Unable to reach AI job search service.';
+      setError(
+        clientError && !serverMsg.includes(clientError)
+          ? `${clientError} | ${serverMsg}`
+          : serverMsg
+      );
     } finally {
       setLoading(false);
     }
