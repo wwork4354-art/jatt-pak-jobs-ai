@@ -17,10 +17,54 @@ interface JobSearchParams {
   department?: string;
 }
 
+const DEFAULT_OFFICIAL_SOURCES: GroundingSource[] = [
+  { title: 'FPSC Official Portal', uri: 'https://www.fpsc.gov.pk' },
+  { title: 'PPSC Official Portal', uri: 'https://www.ppsc.gop.pk' },
+  { title: 'NTS Pakistan', uri: 'https://www.nts.org.pk' },
+  { title: 'OEC Overseas Portal', uri: 'https://oec.gov.pk' },
+];
+
+const OPENROUTER_MODELS = [
+  'meta-llama/llama-3.3-70b-instruct:free',
+  'google/gemini-2.0-flash-exp:free',
+] as const;
+
+const GROQ_MODELS = ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile'] as const;
+
+class ProviderHttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function sanitizeEnvKey(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().replace(/^["']|["']$/g, '').trim();
+}
+
+function isPlaceholderKey(val: string): boolean {
+  return !val || val.startsWith('MY_') || val.length < 10;
+}
+
+function getServerApiKey(
+  primaryName: 'OPENROUTER_API_KEY' | 'GEMINI_API_KEY' | 'GROQ_API_KEY',
+  legacyName?: string
+): string {
+  const direct = sanitizeEnvKey(process.env[primaryName]);
+  if (!isPlaceholderKey(direct)) return direct;
+  if (legacyName) {
+    const legacy = sanitizeEnvKey(process.env[legacyName]);
+    if (!isPlaceholderKey(legacy)) return legacy;
+  }
+  return '';
+}
+
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = getServerApiKey('GEMINI_API_KEY', 'VITE_GEMINI_API_KEY');
   if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured in server environment.');
+    throw new Error('GEMINI_API_KEY is not configured in Settings > Secrets.');
   }
   return new GoogleGenAI({
     apiKey,
@@ -32,30 +76,17 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
-function getGroqApiKey(): string {
-  const apiKey =
-    process.env.GROQ_API_KEY?.trim() || process.env.VITE_GROQ_API_KEY?.trim() || '';
-  if (
-    !apiKey ||
-    apiKey === 'MY_GROQ_API_KEY' ||
-    apiKey.startsWith('MY_') ||
-    apiKey.length < 10
-  ) {
-    throw new Error('GROQ_API_KEY is not configured in Settings > Secrets.');
+function formatProviderError(
+  err: unknown,
+  provider: 'OpenRouter' | 'Gemini' | 'Groq'
+): string {
+  const raw = (err instanceof Error ? err.message : String(err || '')).trim();
+  if (!raw) return `${provider} request failed with an unknown error.`;
+  if (raw.startsWith(provider) || raw.includes('Settings > Secrets')) {
+    return raw.slice(0, 500);
   }
-  return apiKey;
-}
-
-function formatProviderError(err: unknown, provider: 'Gemini' | 'Groq'): string {
-  const raw = err instanceof Error ? err.message : String(err || '');
   if (raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED') || raw.toLowerCase().includes('quota')) {
-    return `${provider} API quota or rate limit reached (429).`;
-  }
-  if (raw.includes('API_KEY_INVALID') || raw.toLowerCase().includes('invalid api key')) {
-    return `${provider} API key is invalid or not set.`;
-  }
-  if (raw.includes('not configured')) {
-    return raw;
+    return `${provider} quota/rate limit reached (429): ${raw.slice(0, 200)}`;
   }
   try {
     const parsed = JSON.parse(raw) as { error?: { message?: string } };
@@ -65,7 +96,7 @@ function formatProviderError(err: unknown, provider: 'Gemini' | 'Groq'): string 
   } catch {
     // not JSON
   }
-  return `${provider}: ${raw.slice(0, 180)}`;
+  return `${provider}: ${raw.slice(0, 320)}`;
 }
 
 function normalizeEducation(val: unknown): EducationLevel {
@@ -162,6 +193,30 @@ Return ONLY a valid JSON object (no extra commentary before or after) with this 
 }`;
 }
 
+function buildOfficialSourcesFromParsed(parsed: Record<string, unknown>): GroundingSource[] {
+  const sourcesMap = new Map<string, GroundingSource>();
+  const rawJobs = Array.isArray(parsed.jobs) ? parsed.jobs : [];
+  for (const item of rawJobs) {
+    if (
+      item &&
+      typeof item === 'object' &&
+      typeof (item as Record<string, unknown>).applyUrl === 'string'
+    ) {
+      const safe = sanitizeHttpUrl((item as Record<string, unknown>).applyUrl as string);
+      if (safe && !sourcesMap.has(safe)) {
+        sourcesMap.set(safe, { title: new URL(safe).hostname, uri: safe });
+      }
+    }
+  }
+  for (const fallback of DEFAULT_OFFICIAL_SOURCES) {
+    if (sourcesMap.size >= 4) break;
+    if (!sourcesMap.has(fallback.uri)) {
+      sourcesMap.set(fallback.uri, fallback);
+    }
+  }
+  return Array.from(sourcesMap.values()).slice(0, 6);
+}
+
 function normalizeJobsResponse(
   parsed: Record<string, unknown> | null,
   rawText: string,
@@ -237,6 +292,103 @@ function normalizeJobsResponse(
   };
 }
 
+async function callOpenRouterModel(
+  apiKey: string,
+  model: (typeof OPENROUTER_MODELS)[number],
+  params: JobSearchParams
+): Promise<AiJobSearchResponse> {
+  const prompt = buildSearchPrompt(params);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+        'HTTP-Referer': process.env.APP_URL?.trim() || 'https://vercel.app',
+        'X-Title': 'Jatt Pak Jobs AI',
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.3,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are a Pakistani career and recruitment assistant. Provide accurate, practical Pakistani Government, Private, and Overseas job guidance using only official Pakistani and international recruitment portals (ppsc.gop.pk, fpsc.gov.pk, nts.org.pk, joinpakarmy.gov.pk, punjabpolice.gov.pk, oec.gov.pk, beoe.gov.pk, bayt.com, gulftalent.com, linkedin.com). Output ONLY valid JSON matching the requested schema.',
+          },
+          {
+            role: 'user',
+            content: prompt,
+          },
+        ],
+      }),
+      signal: controller.signal,
+    });
+
+    const rawBody = await res.text();
+    let data: {
+      choices?: { message?: { content?: string } }[];
+      error?: { message?: string; code?: number | string };
+    } | null = null;
+
+    try {
+      data = JSON.parse(rawBody);
+    } catch {
+      data = null;
+    }
+
+    if (!res.ok) {
+      const apiMsg = data?.error?.message || rawBody.slice(0, 160) || res.statusText || 'Request failed';
+      throw new ProviderHttpError(res.status, `HTTP ${res.status} (${model}): ${apiMsg}`);
+    }
+
+    const rawText = data?.choices?.[0]?.message?.content ?? '';
+    const parsed = extractJsonBlock(rawText);
+    if (!parsed) {
+      throw new Error(`OpenRouter (${model}) returned invalid JSON output.`);
+    }
+
+    return normalizeJobsResponse(
+      parsed,
+      rawText,
+      buildOfficialSourcesFromParsed(parsed),
+      params.query
+    );
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(`OpenRouter (${model}) request timed out after 25s.`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function searchWithOpenRouter(params: JobSearchParams): Promise<AiJobSearchResponse> {
+  const apiKey = getServerApiKey('OPENROUTER_API_KEY', 'VITE_OPENROUTER_API_KEY');
+  if (!apiKey) {
+    throw new Error('OPENROUTER_API_KEY is not configured in Settings > Secrets.');
+  }
+
+  const errors: string[] = [];
+  for (const model of OPENROUTER_MODELS) {
+    try {
+      return await callOpenRouterModel(apiKey, model, params);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || 'Unknown OpenRouter error');
+      errors.push(msg);
+      if (err instanceof ProviderHttpError && (err.status === 401 || err.status === 403)) {
+        throw new Error(`OpenRouter auth error — ${msg}`);
+      }
+    }
+  }
+
+  throw new Error(`OpenRouter failed across models: ${errors.join(' | ')}`);
+}
+
 async function searchWithGemini(params: JobSearchParams): Promise<AiJobSearchResponse> {
   const ai = getGeminiClient();
   const prompt = buildSearchPrompt(params);
@@ -278,17 +430,12 @@ async function searchWithGemini(params: JobSearchParams): Promise<AiJobSearchRes
   return normalizeJobsResponse(parsed, rawText, sources, params.query);
 }
 
-const DEFAULT_OFFICIAL_SOURCES: GroundingSource[] = [
-  { title: 'FPSC Official Portal', uri: 'https://www.fpsc.gov.pk' },
-  { title: 'PPSC Official Portal', uri: 'https://www.ppsc.gop.pk' },
-  { title: 'NTS Pakistan', uri: 'https://www.nts.org.pk' },
-  { title: 'OEC Overseas Portal', uri: 'https://oec.gov.pk' },
-];
-
-async function searchWithGroq(params: JobSearchParams): Promise<AiJobSearchResponse> {
-  const groqKey = getGroqApiKey();
+async function callGroqModel(
+  groqKey: string,
+  model: (typeof GROQ_MODELS)[number],
+  params: JobSearchParams
+): Promise<AiJobSearchResponse> {
   const prompt = buildSearchPrompt(params);
-
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
 
@@ -300,7 +447,7 @@ async function searchWithGroq(params: JobSearchParams): Promise<AiJobSearchRespo
         Authorization: `Bearer ${groqKey}`,
       },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model,
         response_format: { type: 'json_object' },
         temperature: 0.3,
         messages: [
@@ -318,65 +465,84 @@ async function searchWithGroq(params: JobSearchParams): Promise<AiJobSearchRespo
       signal: controller.signal,
     });
 
-    const data = (await res.json()) as {
+    const rawBody = await res.text();
+    let data: {
       choices?: { message?: { content?: string } }[];
-      error?: { message?: string };
-    };
+      error?: { message?: string; type?: string; code?: string };
+    } | null = null;
+
+    try {
+      data = JSON.parse(rawBody);
+    } catch {
+      data = null;
+    }
 
     if (!res.ok) {
-      throw new Error(data?.error?.message || `Groq API error (${res.status}).`);
+      const apiMsg = data?.error?.message || rawBody.slice(0, 160) || res.statusText || 'Request failed';
+      throw new ProviderHttpError(res.status, `HTTP ${res.status} (${model}): ${apiMsg}`);
     }
 
     const rawText = data?.choices?.[0]?.message?.content ?? '';
     const parsed = extractJsonBlock(rawText);
     if (!parsed) {
-      throw new Error('Groq returned an invalid JSON response.');
-    }
-
-    // Collect official portal URLs referenced by the model or provide standard official portals
-    const sourcesMap = new Map<string, GroundingSource>();
-    const rawJobs = Array.isArray(parsed.jobs) ? parsed.jobs : [];
-    for (const item of rawJobs) {
-      if (item && typeof item === 'object' && typeof (item as Record<string, unknown>).applyUrl === 'string') {
-        const safe = sanitizeHttpUrl((item as Record<string, unknown>).applyUrl as string);
-        if (safe && !sourcesMap.has(safe)) {
-          sourcesMap.set(safe, { title: new URL(safe).hostname, uri: safe });
-        }
-      }
-    }
-    for (const fallback of DEFAULT_OFFICIAL_SOURCES) {
-      if (sourcesMap.size >= 4) break;
-      if (!sourcesMap.has(fallback.uri)) {
-        sourcesMap.set(fallback.uri, fallback);
-      }
+      throw new Error(`Groq (${model}) returned invalid JSON output.`);
     }
 
     return normalizeJobsResponse(
       parsed,
       rawText,
-      Array.from(sourcesMap.values()).slice(0, 6),
+      buildOfficialSourcesFromParsed(parsed),
       params.query
     );
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(`Groq (${model}) request timed out after 20s.`);
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function searchWithGroq(params: JobSearchParams): Promise<AiJobSearchResponse> {
+  const groqKey = getServerApiKey('GROQ_API_KEY', 'VITE_GROQ_API_KEY');
+  if (!groqKey) {
+    throw new Error('GROQ_API_KEY is not configured in Settings > Secrets.');
+  }
+
+  const errors: string[] = [];
+  for (const model of GROQ_MODELS) {
+    try {
+      return await callGroqModel(groqKey, model, params);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || 'Unknown Groq error');
+      errors.push(msg);
+      if (err instanceof ProviderHttpError && (err.status === 401 || err.status === 403)) {
+        throw new Error(`Groq auth error — ${msg}`);
+      }
+    }
+  }
+
+  throw new Error(`Groq failed across models: ${errors.join(' | ')}`);
 }
 
 export async function searchLatestPakistaniJobs(
   params: JobSearchParams
 ): Promise<AiJobSearchResponse> {
   try {
-    return await searchWithGemini(params);
-  } catch (geminiErr) {
-    const geminiMsg = formatProviderError(geminiErr, 'Gemini');
-
+    return await searchWithOpenRouter(params);
+  } catch (openRouterErr) {
+    const openRouterMsg = formatProviderError(openRouterErr, 'OpenRouter');
     try {
-      return await searchWithGroq(params);
-    } catch (groqErr) {
-      const groqMsg = formatProviderError(groqErr, 'Groq');
-      throw new Error(
-        `${geminiMsg} Backup unavailable (${groqMsg}). Please check your GEMINI_API_KEY quota or add a valid GROQ_API_KEY in Settings > Secrets.`
-      );
+      return await searchWithGemini(params);
+    } catch (geminiErr) {
+      const geminiMsg = formatProviderError(geminiErr, 'Gemini');
+      try {
+        return await searchWithGroq(params);
+      } catch (groqErr) {
+        const groqMsg = formatProviderError(groqErr, 'Groq');
+        throw new Error(`${openRouterMsg} | ${geminiMsg} | ${groqMsg}`);
+      }
     }
   }
 }

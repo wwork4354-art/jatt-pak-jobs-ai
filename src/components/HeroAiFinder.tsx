@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { ExternalLink, Globe, Loader2, Search, X } from 'lucide-react';
 import type { Language } from '../i18n/translations';
 import { TRANSLATIONS } from '../i18n/translations';
-import { searchLatestJobsClient } from '../services/aiClient';
 import type { AiJobSearchResponse, JobListing } from '../types/jobs';
 import { JobCard } from './JobCard';
 
@@ -50,13 +49,21 @@ export const HeroAiFinder: React.FC<HeroAiFinderProps> = ({
     setError(null);
 
     try {
-      const data = await searchLatestJobsClient({
-        query: trimmed,
-        education: selectedEducation,
-        province: selectedProvince,
-        department: selectedDepartment,
+      const res = await fetch('/api/ai/find-jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: trimmed,
+          education: selectedEducation,
+          province: selectedProvince,
+          department: selectedDepartment,
+        }),
       });
-      setResults(data);
+      const payload = (await res.json()) as AiJobSearchResponse & { error?: string };
+      if (!res.ok) {
+        throw new Error(payload?.error || `AI search request failed (HTTP ${res.status}).`);
+      }
+      setResults(payload);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reach AI job search service.');
     } finally {
