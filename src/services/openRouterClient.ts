@@ -16,8 +16,9 @@ export interface ClientJobSearchParams {
 }
 
 const OPENROUTER_MODELS = [
-  'meta-llama/llama-3.3-70b-instruct:free',
-  'google/gemini-2.0-flash-exp:free',
+  'openrouter/free',
+  'meta-llama/llama-3.2-3b-instruct:free',
+  'mistralai/mistral-7b-instruct:free',
 ] as const;
 
 const DEFAULT_OFFICIAL_SOURCES: GroundingSource[] = [
