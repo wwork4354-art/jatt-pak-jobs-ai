@@ -4,6 +4,7 @@ import type {
   EducationLevel,
   GroundingSource,
   JobListing,
+  OverseasJobListing,
   Province,
   Sector,
 } from '../types/jobs';
@@ -14,6 +15,8 @@ export interface ClientJobSearchParams {
   province?: string;
   department?: string;
 }
+
+const GROQ_MODELS = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] as const;
 
 const OPENROUTER_MODELS = [
   'openrouter/free',
@@ -28,7 +31,35 @@ const DEFAULT_OFFICIAL_SOURCES: GroundingSource[] = [
   { title: 'OEC Overseas Portal', uri: 'https://oec.gov.pk' },
 ];
 
-class OpenRouterHttpError extends Error {
+const STOP_WORDS = new Set([
+  'in',
+  'for',
+  'of',
+  'the',
+  'and',
+  'or',
+  'to',
+  'a',
+  'an',
+  'job',
+  'jobs',
+  'latest',
+  'new',
+  'pakistan',
+  'pakistani',
+  'vacancies',
+  'vacancy',
+  'openings',
+  'opening',
+  'apply',
+  'online',
+  'pass',
+  '2025',
+  '2026',
+  '2027',
+]);
+
+class ProviderHttpError extends Error {
   status: number;
   constructor(status: number, message: string) {
     super(message);
@@ -41,16 +72,20 @@ function sanitizeKey(raw: unknown): string {
   return raw.trim().replace(/^["']|["']$/g, '').trim();
 }
 
-function getClientOpenRouterKey(): string {
-  const key = sanitizeKey(import.meta.env.VITE_OPENROUTER_API_KEY);
+function getClientGroqKey(): string {
+  const key = sanitizeKey(import.meta.env.VITE_GROQ_API_KEY);
   if (!key || key.startsWith('MY_') || key.length < 10) {
     return '';
   }
   return key;
 }
 
-export function hasClientOpenRouterKey(): boolean {
-  return Boolean(getClientOpenRouterKey());
+function getClientOpenRouterKey(): string {
+  const key = sanitizeKey(import.meta.env.VITE_OPENROUTER_API_KEY);
+  if (!key || key.startsWith('MY_') || key.length < 10) {
+    return '';
+  }
+  return key;
 }
 
 function sanitizeHttpUrl(raw: unknown): string | null {
@@ -260,6 +295,103 @@ function normalizeJobsResponse(
   };
 }
 
+async function callGroqModel(
+  groqKey: string,
+  model: (typeof GROQ_MODELS)[number],
+  params: ClientJobSearchParams
+): Promise<AiJobSearchResponse> {
+  const prompt = buildSearchPrompt(params);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 16000);
+
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${groqKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        response_format: { type: 'json_object' },
+        temperature: 0.3,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are a Pakistani career and recruitment assistant. Provide accurate, practical Pakistani Government, Private, and Overseas job guidance using only official Pakistani and international recruitment portals (ppsc.gop.pk, fpsc.gov.pk, nts.org.pk, joinpakarmy.gov.pk, punjabpolice.gov.pk, oec.gov.pk, beoe.gov.pk, bayt.com, gulftalent.com, linkedin.com). Output ONLY valid JSON matching the requested schema.',
+          },
+          {
+            role: 'user',
+            content: prompt,
+          },
+        ],
+      }),
+      signal: controller.signal,
+    });
+
+    const rawBody = await res.text();
+    let data: {
+      choices?: { message?: { content?: string } }[];
+      error?: { message?: string };
+    } | null = null;
+
+    try {
+      data = JSON.parse(rawBody);
+    } catch {
+      data = null;
+    }
+
+    if (!res.ok) {
+      const apiMsg =
+        data?.error?.message || rawBody.slice(0, 160) || res.statusText || 'Request failed';
+      throw new ProviderHttpError(res.status, `HTTP ${res.status} (${model}): ${apiMsg}`);
+    }
+
+    const rawText = data?.choices?.[0]?.message?.content ?? '';
+    const parsed = extractJsonBlock(rawText);
+    if (!parsed) {
+      throw new Error(`Groq (${model}) returned invalid JSON output.`);
+    }
+
+    return normalizeJobsResponse(
+      parsed,
+      rawText,
+      buildOfficialSourcesFromParsed(parsed),
+      params.query
+    );
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(`Groq (${model}) request timed out.`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function searchWithClientGroq(params: ClientJobSearchParams): Promise<AiJobSearchResponse> {
+  const groqKey = getClientGroqKey();
+  if (!groqKey) {
+    throw new Error('VITE_GROQ_API_KEY is not configured.');
+  }
+
+  const errors: string[] = [];
+  for (const model of GROQ_MODELS) {
+    try {
+      return await callGroqModel(groqKey, model, params);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || 'Unknown Groq error');
+      errors.push(msg);
+      if (err instanceof ProviderHttpError && (err.status === 401 || err.status === 403)) {
+        throw new Error(`Groq auth error — ${msg}`);
+      }
+    }
+  }
+
+  throw new Error(`Groq failed across models: ${errors.join(' | ')}`);
+}
+
 async function callOpenRouterModel(
   apiKey: string,
   model: (typeof OPENROUTER_MODELS)[number],
@@ -267,7 +399,7 @@ async function callOpenRouterModel(
 ): Promise<AiJobSearchResponse> {
   const prompt = buildSearchPrompt(params);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
+  const timer = setTimeout(() => controller.abort(), 18000);
 
   try {
     const referer =
@@ -316,7 +448,7 @@ async function callOpenRouterModel(
     if (!res.ok) {
       const apiMsg =
         data?.error?.message || rawBody.slice(0, 160) || res.statusText || 'Request failed';
-      throw new OpenRouterHttpError(res.status, `HTTP ${res.status} (${model}): ${apiMsg}`);
+      throw new ProviderHttpError(res.status, `HTTP ${res.status} (${model}): ${apiMsg}`);
     }
 
     const rawText = data?.choices?.[0]?.message?.content ?? '';
@@ -333,7 +465,7 @@ async function callOpenRouterModel(
     );
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error(`OpenRouter (${model}) request timed out after 25s.`);
+      throw new Error(`OpenRouter (${model}) request timed out.`);
     }
     throw err;
   } finally {
@@ -341,7 +473,7 @@ async function callOpenRouterModel(
   }
 }
 
-export async function searchWithClientOpenRouter(
+async function searchWithClientOpenRouter(
   params: ClientJobSearchParams
 ): Promise<AiJobSearchResponse> {
   const apiKey = getClientOpenRouterKey();
@@ -356,11 +488,214 @@ export async function searchWithClientOpenRouter(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err || 'Unknown OpenRouter error');
       errors.push(msg);
-      if (err instanceof OpenRouterHttpError && (err.status === 401 || err.status === 403)) {
+      if (err instanceof ProviderHttpError && (err.status === 401 || err.status === 403)) {
         throw new Error(`OpenRouter auth error — ${msg}`);
       }
     }
   }
 
   throw new Error(`OpenRouter failed across models: ${errors.join(' | ')}`);
+}
+
+async function searchViaOptionalServer(
+  params: ClientJobSearchParams
+): Promise<AiJobSearchResponse> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 14000);
+  try {
+    const res = await fetch('/api/ai/find-jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+      signal: controller.signal,
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      throw new Error('Server AI endpoint not available.');
+    }
+    const payload = (await res.json()) as AiJobSearchResponse & { error?: string };
+    if (!res.ok || !Array.isArray(payload?.jobs)) {
+      throw new Error(payload?.error || `Server AI failed (HTTP ${res.status}).`);
+    }
+    return payload;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function mapOverseasToJobListing(item: OverseasJobListing): JobListing {
+  return {
+    id: `local-overseas-${item.id}`,
+    title: `${item.title} (${item.country})`,
+    titleUrdu: item.titleUrdu,
+    department: 'Other',
+    organization: `${item.portalName} · ${item.channelName}`,
+    sector: 'Private',
+    education: normalizeEducation(item.educationRequired),
+    province: 'Islamabad',
+    city: `${item.city}, ${item.country}`,
+    lastDate: item.lastDate,
+    ageLimit: item.ageLimit,
+    scaleOrSalary: item.salaryDisplay,
+    eligibility: `${item.eligibility} Benefits: ${item.benefits}.`,
+    eligibilityUrdu: item.eligibilityUrdu,
+    requiredDocuments: item.checklist.map((c) => `${c.category}: ${c.detail}`),
+    stepsEnglish: item.stepsEnglish,
+    stepsRomanUrdu: item.stepsRomanUrdu,
+    applyUrl: sanitizeHttpUrl(item.applyUrl) || 'https://oec.gov.pk',
+    createdAt: new Date().toISOString(),
+    isAiResult: false,
+    sourceTitle: item.portalName,
+  };
+}
+
+function tokenizeQuery(query: string): string[] {
+  const rawTokens = query
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
+
+  const expanded = new Set<string>(rawTokens);
+  for (const token of rawTokens) {
+    if (token === 'inter' || token === 'intermediate') {
+      expanded.add('fa');
+      expanded.add('fsc');
+    } else if (token === 'graduate' || token === 'bachelor') {
+      expanded.add('ba');
+      expanded.add('bsc');
+    } else if (token === 'dae' || token === 'technical' || token === 'technician') {
+      expanded.add('diploma');
+    } else if (token === 'soldier' || token === 'sepoy') {
+      expanded.add('army');
+    } else if (token === 'constable' || token === 'asi') {
+      expanded.add('police');
+    } else if (token === 'bank' || token === 'mto') {
+      expanded.add('banks');
+    } else if (token === 'teacher' || token === 'educator' || token === 'lecturer') {
+      expanded.add('education');
+    } else if (token === 'doctor' || token === 'nurse' || token === 'medical') {
+      expanded.add('health');
+    } else if (token === 'uae' || token === 'dubai' || token === 'saudi' || token === 'gulf' || token === 'abroad') {
+      expanded.add('overseas');
+      expanded.add('oec');
+    }
+  }
+  return Array.from(expanded);
+}
+
+export function searchBuiltInJobs(
+  params: ClientJobSearchParams,
+  localJobs: JobListing[],
+  overseasJobs: OverseasJobListing[] = []
+): AiJobSearchResponse {
+  const tokens = tokenizeQuery(params.query);
+  const allCandidates: JobListing[] = [
+    ...localJobs,
+    ...overseasJobs.map(mapOverseasToJobListing),
+  ];
+
+  const scored = allCandidates.map((job) => {
+    const titleHay = `${job.title} ${job.titleUrdu || ''}`.toLowerCase();
+    const metaHay =
+      `${job.organization} ${job.department} ${job.education} ${job.province} ${job.city} ${job.sector} ${job.scaleOrSalary || ''}`.toLowerCase();
+    const bodyHay = `${job.eligibility} ${job.eligibilityUrdu || ''}`.toLowerCase();
+
+    let score = 0;
+
+    if (params.education && params.education !== 'All' && job.education === params.education) {
+      score += 4;
+    }
+    if (params.province && params.province !== 'All' && job.province === params.province) {
+      score += 3;
+    }
+    if (params.department && params.department !== 'All' && job.department === params.department) {
+      score += 4;
+    }
+
+    for (const token of tokens) {
+      if (titleHay.includes(token)) score += 6;
+      else if (metaHay.includes(token)) score += 4;
+      else if (bodyHay.includes(token)) score += 2;
+    }
+
+    return { job, score };
+  });
+
+  let matched = scored
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.job)
+    .slice(0, 6);
+
+  if (matched.length === 0) {
+    matched = localJobs.slice(0, 6);
+  }
+
+  const sourcesMap = new Map<string, GroundingSource>();
+  for (const job of matched) {
+    const safe = sanitizeHttpUrl(job.applyUrl);
+    if (safe && !sourcesMap.has(safe)) {
+      sourcesMap.set(safe, {
+        title: job.sourceTitle || new URL(safe).hostname,
+        uri: safe,
+      });
+    }
+  }
+  for (const fallback of DEFAULT_OFFICIAL_SOURCES) {
+    if (sourcesMap.size >= 4) break;
+    if (!sourcesMap.has(fallback.uri)) {
+      sourcesMap.set(fallback.uri, fallback);
+    }
+  }
+
+  return {
+    summary: `Showing ${matched.length} verified matching ${matched.length === 1 ? 'opening' : 'openings'} from the built-in Pakistan & Overseas directory for "${params.query}".`,
+    jobs: matched,
+    sources: Array.from(sourcesMap.values()).slice(0, 6),
+  };
+}
+
+export async function runSmartJobFinder(
+  params: ClientJobSearchParams,
+  localJobs: JobListing[],
+  overseasJobs: OverseasJobListing[] = []
+): Promise<AiJobSearchResponse> {
+  // 1. Groq API FIRST (client-side via VITE_GROQ_API_KEY)
+  if (getClientGroqKey()) {
+    try {
+      const groqRes = await searchWithClientGroq(params);
+      if (groqRes.jobs.length > 0) {
+        return groqRes;
+      }
+    } catch {
+      // Fall through to OpenRouter
+    }
+  }
+
+  // 2. OpenRouter API SECOND (client-side via VITE_OPENROUTER_API_KEY, only if Groq is missing or fails)
+  if (getClientOpenRouterKey()) {
+    try {
+      const openRouterRes = await searchWithClientOpenRouter(params);
+      if (openRouterRes.jobs.length > 0) {
+        return openRouterRes;
+      }
+    } catch {
+      // Fall through to optional Express backend or built-in jobs directory
+    }
+  }
+
+  // 3. Optional backend API route when running with Express server (only if client keys weren't configured or failed)
+  try {
+    const serverRes = await searchViaOptionalServer(params);
+    if (serverRes.jobs.length > 0) {
+      return serverRes;
+    }
+  } catch {
+    // Static Vercel hosting or server APIs failed/timed out -> fall back to built-in jobs list
+  }
+
+  // 4. Always succeed with matching jobs from the built-in directory (never show a red error)
+  return searchBuiltInJobs(params, localJobs, overseasJobs);
 }

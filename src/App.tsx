@@ -366,6 +366,8 @@ export default function App() {
               selectedEducation={selectedEducation}
               selectedProvince={selectedProvince}
               selectedDepartment={selectedDepartment}
+              localJobs={jobs}
+              overseasJobs={overseasJobs}
               onSelectJob={setActiveJob}
               isAdmin={isAdminAuthenticated}
               onSaveAiJob={handleSaveAiJobToPortal}

@@ -30,7 +30,7 @@ const OPENROUTER_MODELS = [
   'mistralai/mistral-7b-instruct:free',
 ] as const;
 
-const GROQ_MODELS = ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile'] as const;
+const GROQ_MODELS = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] as const;
 
 class ProviderHttpError extends Error {
   status: number;
@@ -531,18 +531,18 @@ export async function searchLatestPakistaniJobs(
   params: JobSearchParams
 ): Promise<AiJobSearchResponse> {
   try {
-    return await searchWithOpenRouter(params);
-  } catch (openRouterErr) {
-    const openRouterMsg = formatProviderError(openRouterErr, 'OpenRouter');
+    return await searchWithGroq(params);
+  } catch (groqErr) {
+    const groqMsg = formatProviderError(groqErr, 'Groq');
     try {
-      return await searchWithGemini(params);
-    } catch (geminiErr) {
-      const geminiMsg = formatProviderError(geminiErr, 'Gemini');
+      return await searchWithOpenRouter(params);
+    } catch (openRouterErr) {
+      const openRouterMsg = formatProviderError(openRouterErr, 'OpenRouter');
       try {
-        return await searchWithGroq(params);
-      } catch (groqErr) {
-        const groqMsg = formatProviderError(groqErr, 'Groq');
-        throw new Error(`${openRouterMsg} | ${geminiMsg} | ${groqMsg}`);
+        return await searchWithGemini(params);
+      } catch (geminiErr) {
+        const geminiMsg = formatProviderError(geminiErr, 'Gemini');
+        throw new Error(`${groqMsg} | ${openRouterMsg} | ${geminiMsg}`);
       }
     }
   }

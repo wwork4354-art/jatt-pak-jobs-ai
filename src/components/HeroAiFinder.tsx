@@ -2,11 +2,8 @@ import React, { useState } from 'react';
 import { ExternalLink, Globe, Loader2, Search, X } from 'lucide-react';
 import type { Language } from '../i18n/translations';
 import { TRANSLATIONS } from '../i18n/translations';
-import {
-  hasClientOpenRouterKey,
-  searchWithClientOpenRouter,
-} from '../services/openRouterClient';
-import type { AiJobSearchResponse, JobListing } from '../types/jobs';
+import { runSmartJobFinder, searchBuiltInJobs } from '../services/aiFinderClient';
+import type { AiJobSearchResponse, JobListing, OverseasJobListing } from '../types/jobs';
 import { JobCard } from './JobCard';
 
 interface HeroAiFinderProps {
@@ -15,6 +12,8 @@ interface HeroAiFinderProps {
   selectedEducation: string;
   selectedProvince: string;
   selectedDepartment: string;
+  localJobs: JobListing[];
+  overseasJobs: OverseasJobListing[];
   onSelectJob: (job: JobListing) => void;
   isAdmin: boolean;
   onSaveAiJob: (job: JobListing) => void;
@@ -34,6 +33,8 @@ export const HeroAiFinder: React.FC<HeroAiFinderProps> = ({
   selectedEducation,
   selectedProvince,
   selectedDepartment,
+  localJobs,
+  overseasJobs,
   onSelectJob,
   isAdmin,
   onSaveAiJob,
@@ -42,7 +43,6 @@ export const HeroAiFinder: React.FC<HeroAiFinderProps> = ({
   const t = TRANSLATIONS[lang];
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<AiJobSearchResponse | null>(null);
 
   const runSearch = async (searchQuery: string) => {
@@ -50,7 +50,6 @@ export const HeroAiFinder: React.FC<HeroAiFinderProps> = ({
     if (!trimmed) return;
 
     setLoading(true);
-    setError(null);
 
     const searchParams = {
       query: trimmed,
@@ -59,51 +58,11 @@ export const HeroAiFinder: React.FC<HeroAiFinderProps> = ({
       department: selectedDepartment,
     };
 
-    let clientError: string | null = null;
-
-    // 1. Primary on static hosting (Vercel) & client: direct OpenRouter call via VITE_OPENROUTER_API_KEY
-    if (hasClientOpenRouterKey()) {
-      try {
-        const directPayload = await searchWithClientOpenRouter(searchParams);
-        setResults(directPayload);
-        setLoading(false);
-        return;
-      } catch (err) {
-        clientError = err instanceof Error ? err.message : 'OpenRouter request failed.';
-      }
-    }
-
-    // 2. Fallback to backend /api/ai/find-jobs when Express server is available (Gemini + Groq + Server OpenRouter)
     try {
-      const res = await fetch('/api/ai/find-jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(searchParams),
-      });
-      const contentType = res.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        throw new Error(
-          clientError ||
-            'VITE_OPENROUTER_API_KEY is not configured in environment variables for static hosting.'
-        );
-      }
-      const payload = (await res.json()) as AiJobSearchResponse & { error?: string };
-      if (!res.ok) {
-        throw new Error(
-          clientError
-            ? `${clientError} | ${payload?.error || `HTTP ${res.status}`}`
-            : payload?.error || `AI search request failed (HTTP ${res.status}).`
-        );
-      }
+      const payload = await runSmartJobFinder(searchParams, localJobs, overseasJobs);
       setResults(payload);
-    } catch (err) {
-      const serverMsg =
-        err instanceof Error ? err.message : 'Unable to reach AI job search service.';
-      setError(
-        clientError && !serverMsg.includes(clientError)
-          ? `${clientError} | ${serverMsg}`
-          : serverMsg
-      );
+    } catch {
+      setResults(searchBuiltInJobs(searchParams, localJobs, overseasJobs));
     } finally {
       setLoading(false);
     }
@@ -172,7 +131,7 @@ export const HeroAiFinder: React.FC<HeroAiFinderProps> = ({
             <span>{t.aiFinderTitle}</span>
           </div>
           <span className="text-xs text-slate-500 hidden sm:inline">
-            Live Google Search Grounding
+            Groq AI · OpenRouter · Built-in Directory
           </span>
         </div>
 
@@ -225,16 +184,6 @@ export const HeroAiFinder: React.FC<HeroAiFinderProps> = ({
             </button>
           ))}
         </div>
-
-        {/* Error state */}
-        {error && (
-          <div
-            role="alert"
-            className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800"
-          >
-            {error}
-          </div>
-        )}
       </div>
 
       {/* Loading skeleton */}
