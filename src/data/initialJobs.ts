@@ -552,6 +552,43 @@ export const INITIAL_PAK_JOBS: JobListing[] = [
     applyUrl: 'https://www.pakrail.gov.pk',
     createdAt: '2026-12-06T04:30:00.000Z',
   },
+  {
+    id: 'lahore-computer-operator-punjab-2026',
+    title: 'Computer Operator / Data Entry Specialist (BS-14 / Private)',
+    titleUrdu: 'کمپیوٹر آپریٹر / ڈیٹا انٹری اسپیشلسٹ (لاہور و پنجاب)',
+    department: 'PPSC',
+    organization: 'Punjab Information Technology & Secretariat Wing',
+    sector: 'Government',
+    education: 'FA / FSc',
+    province: 'Punjab',
+    city: 'Lahore',
+    lastDate: '2026-12-30',
+    ageLimit: '18 – 30 Years',
+    vacancies: '64 Posts',
+    scaleOrSalary: 'BS-14 (PKR 52,000 – 72,000 / Month)',
+    eligibility:
+      'Intermediate (FA/FSc/ICS) or Bachelor with MS Office, InPage Urdu, and minimum 40 WPM English typing speed.',
+    eligibilityUrdu:
+      'ایف اے / آئی سی ایس یا بی اے پاس، ایم ایس آفس، اِن پیج اور کم از کم 40 الفاظ فی منٹ ٹائپنگ اسپیڈ۔',
+    requiredDocuments: [
+      'Original CNIC & Punjab Domicile',
+      'FA / FSc / ICS / BA Certificates',
+      'Computer Diploma / Typing Certificate (if applicable)',
+      '2 Passport Photographs',
+    ],
+    stepsEnglish: [
+      'Visit PPSC (ppsc.gop.pk) or Punjab Job Portal (jobs.punjab.gov.pk).',
+      'Select Data Entry Operator / Computer Operator (Lahore) and complete the online application.',
+      'Practice 40 WPM typing test and MS Excel/Word before the practical exam.',
+    ],
+    stepsRomanUrdu: [
+      'PPSC (ppsc.gop.pk) یا پنجاب جاب پورٹل (jobs.punjab.gov.pk) کھولیں۔',
+      'Computer Operator / Data Entry Lahore کی آسامی منتخب کر کے آن لائن فارم مکمل کریں۔',
+      'پریکٹیکل ٹیسٹ کے لیے 40 الفاظ فی منٹ ٹائپنگ اور MS Office کی تیاری کریں۔',
+    ],
+    applyUrl: 'https://jobs.punjab.gov.pk',
+    createdAt: '2026-12-08T08:00:00.000Z',
+  },
 ];
 
 export const INITIAL_OVERSEAS_JOBS: OverseasJobListing[] = [
@@ -959,5 +996,125 @@ export const INITIAL_OVERSEAS_JOBS: OverseasJobListing[] = [
     scamTipUr:
       'سعودی ویزے کی تصدیق ہمیشہ visa.mofa.gov.sa پر کریں اور دیکھیں کہ ویزے پر کمپنی کا نام آپ کے کانٹریکٹ کے مطابق ہے۔',
     applyUrl: 'https://www.gulftalent.com/saudi-arabia/jobs',
+  },
+  {
+    id: 'europe-commercial-truck-driver-2026',
+    title: 'Heavy Truck & Commercial Delivery Driver (Europe Work Permit)',
+    titleUrdu: 'ہیوی ٹرک اور کمرشل ڈیلیوری ڈرائیور (یورپ ورک ویزا)',
+    country: 'Europe',
+    city: 'Poland, Lithuania & Germany (EU)',
+    skillCategory: 'Skilled Trades',
+    educationRequired: 'Matric / Middle + Valid HTV / LTV License',
+    channelName: 'OEC Pakistan & BE&OE EU Logistics',
+    portalName: 'OEC Pakistan',
+    salaryDisplay: 'EUR 1,900 – 2,800 / Month',
+    benefits: 'Work Permit Sponsorship, Accommodation Assistance & EU Health Cover',
+    lastDate: '2026-12-31',
+    ageLimit: '23 – 45 Years',
+    eligibility:
+      'Matric or Middle pass with clean Pakistani HTV/LTV (or GCC heavy) driving license, 2+ years commercial driving experience, and basic English reading.',
+    eligibilityUrdu:
+      'مڈل یا میٹرک پاس، درست پاکستانی HTV/LTV یا خلیجی ہیوی لائسنس اور کم از کم 2 سال کا ڈرائیونگ تجربہ۔',
+    checklist: [
+      { category: 'Passport', detail: 'Valid Pakistani Passport (12+ months remaining)' },
+      { category: 'CV / Resume Format', detail: '1-page Europass CV listing license type & driving routes' },
+      { category: 'Attestation', detail: 'Driving License Verification NOC & Police Character Certificate' },
+      { category: 'Interview', detail: 'Employer video check & embassy work permit appointment' },
+    ],
+    stepsEnglish: [
+      'Check verified European driver demands listed on OEC Pakistan (oec.gov.pk) and BE&OE (beoe.gov.pk).',
+      'Prepare your driving license verification NOC from Traffic Police and MOFA attestation.',
+      'Submit your application and attend the embassy work-visa interview directly with your employer work permit.',
+    ],
+    stepsRomanUrdu: [
+      'OEC پاکستان (oec.gov.pk) اور BE&OE پورٹل پر یورپ ڈرائیور کی منظور شدہ آسامیاں چیک کریں۔',
+      'ٹریفک پولیس سے اپنے لائسنس کی تصدیق (NOC) اور پولیس کریکٹر سرٹیفکیٹ بنوائیں۔',
+      'اصل ورک پرمٹ ملنے کے بعد متعلقہ یورپی ایمبیسی میں خود ویزا جمع کروائیں۔',
+    ],
+    scamTipEn:
+      'Never pay cash to illegal "dunki" or unverified visa brokers for Europe driver permits. Verify all Pakistani recruiting agencies on beoe.gov.pk.',
+    scamTipUr:
+      'یورپ ڈرائیور ویزے کے لیے کسی غیر رجسٹرڈ ایجنٹ کو ہرگز رقم نہ دیں۔ صرف beoe.gov.pk پر لائسنس یافتہ ایجنسی یا OEC سے اپلائی کریں۔',
+    applyUrl: 'https://oec.gov.pk',
+  },
+  {
+    id: 'dubai-uae-security-guard-sira-2026',
+    title: 'Security Guard / SIRA Safety Officer (Dubai & Abu Dhabi)',
+    titleUrdu: 'سیکیورٹی گارڈ / SIRA سیفٹی آفیسر (دبئی اور ابوظہبی)',
+    country: 'UAE (Dubai)',
+    city: 'Dubai & Abu Dhabi',
+    skillCategory: 'General Labor',
+    educationRequired: 'Matric / FA + Good Physical Fitness',
+    channelName: 'BE&OE Verified UAE Security Demand',
+    portalName: 'BE&OE',
+    salaryDisplay: 'AED 2,200 – 3,100 / Month',
+    benefits: 'Company Visa, Free Accommodation, Uniform & Transport',
+    lastDate: '2026-12-30',
+    ageLimit: '21 – 38 Years',
+    eligibility:
+      'Matric or FA pass (minimum 5ft 7in height), clear spoken/written basic English, clean police record, and willingness to complete UAE SIRA/PSBD training.',
+    eligibilityUrdu:
+      'میٹرک یا ایف اے پاس (قد کم از کم 5 فٹ 7 انچ)، بنیادی انگریزی اور صاف پولیس کریکٹر سرٹیفکیٹ۔',
+    checklist: [
+      { category: 'Passport', detail: 'Valid Pakistani Passport (8+ months)' },
+      { category: 'CV / Resume Format', detail: '1-page biodata CV with height, weight, Matric mark sheet & photo' },
+      { category: 'Attestation', detail: 'Matric Certificate (MOFA/IBCC) & District Police Character Certificate' },
+      { category: 'Interview', detail: 'In-person physical & English screening at authorized BE&OE center' },
+    ],
+    stepsEnglish: [
+      'Check authorized Dubai Security Guard demand permission numbers on beoe.gov.pk.',
+      'Bring original Matric certificate, CNIC, and passport to the registered OEP delegation interview.',
+      'Verify your UAE Employment Entry Permit via MOHRE before traveling.',
+    ],
+    stepsRomanUrdu: [
+      'بیورو آف امیگریشن (beoe.gov.pk) پر دبئی سیکیورٹی گارڈ کا پرمیشن نمبر اور ایجنسی چیک کریں۔',
+      'میٹرک کی اصل سند، شناختی کارڈ اور پاسپورٹ کے ساتھ منظور شدہ انٹرویو سینٹر میں شرکت کریں۔',
+      'دبئی روانگی سے پہلے اپنا UAE ورک ویزا اور پروٹیکٹر لازمی تصدیق کروائیں۔',
+    ],
+    scamTipEn:
+      'Dubai security companies hire strictly through SIRA/PSBD certified tests and never ask candidates to travel on tourist visas.',
+    scamTipUr:
+      'دبئی کی مستند سیکیورٹی کمپنیاں وزٹ ویزے پر نہیں بلکہ باقاعدہ ورک ویزے اور SIRA ٹیسٹ کے ذریعے بھرتی کرتی ہیں۔',
+    applyUrl: 'https://beoe.gov.pk/foreign-jobs',
+  },
+  {
+    id: 'usa-canada-logistics-skilled-2026',
+    title: 'Logistics, Warehouse & Skilled Technician (Canada / USA Visa Pathways)',
+    titleUrdu: 'لاجسٹکس، ویئر ہاؤس اور اسکلڈ ٹیکنیشن (کینیڈا / امریکہ)',
+    country: 'USA / Canada',
+    city: 'Toronto, Calgary & US Hubs',
+    skillCategory: 'Skilled Trades',
+    educationRequired: 'FA / BA / DAE Diploma + IELTS / Experience',
+    channelName: 'LinkedIn & Official Govt Immigration Portals',
+    portalName: 'LinkedIn',
+    salaryDisplay: 'CAD / USD 3,400 – 5,500 / Month',
+    benefits: 'Employer LMIA / Skilled Pathway & Healthcare Coverage',
+    lastDate: '2026-12-31',
+    ageLimit: '21 – 45 Years',
+    eligibility:
+      'Intermediate, DAE, or Bachelor degree with 2+ years trade/logistics or IT experience and functional English (IELTS 5.0+ preferred for Canada Express/PNP).',
+    eligibilityUrdu:
+      'ایف اے، ڈی اے ای ڈپلومہ یا بی اے پاس، 2 سال کا عملی تجربہ اور بنیادی انگریزی/IELTS۔',
+    checklist: [
+      { category: 'Passport', detail: 'Valid Pakistani Passport + IELTS / CELPIP score' },
+      { category: 'CV / Resume Format', detail: 'North American 1–2 page ATS resume (no photo/CNIC)' },
+      { category: 'Attestation', detail: 'WES / ECA Educational Credential Assessment' },
+      { category: 'Interview', detail: 'Employer video interview + official embassy visa application' },
+    ],
+    stepsEnglish: [
+      'Search verified LMIA-approved roles on Job Bank Canada (jobbank.gc.ca) or LinkedIn.',
+      'Complete WES credential assessment for your Pakistani degree or DAE diploma.',
+      'Apply directly to employers or official provincial streams—never buy fake LMIA offers.',
+    ],
+    stepsRomanUrdu: [
+      'کینیڈا کی آفیشل ویب سائٹ (jobbank.gc.ca) یا LinkedIn پر مستند کمپنیوں میں اپلائی کریں۔',
+      'اپنی ڈگری یا ڈپلومہ کی WES سے تصدیق کروائیں اور انگریزی ٹیسٹ (IELTS) کی تیاری کریں۔',
+      'جعلی LMIA یا ورک پرمٹ بیچنے والے ایجنٹوں سے ہوشیار رہیں اور براہِ راست اپلائی کریں۔',
+    ],
+    scamTipEn:
+      'Official Canadian Job Bank & US visa portals never sell job offers. Every real LMIA or visa petition can be verified directly on IRCC / USCIS.',
+    scamTipUr:
+      'کینیڈا یا امریکہ کا کوئی بھی جاب آفر پیسوں سے نہیں بکتا؛ جعلی LMIA لیٹر بیچنے والوں سے بچیں۔',
+    applyUrl: 'https://www.jobbank.gc.ca/jobsearch/',
   },
 ];

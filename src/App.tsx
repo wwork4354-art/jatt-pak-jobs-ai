@@ -8,6 +8,7 @@ import { JattAiEcosystemSection } from './components/JattAiEcosystemSection';
 import { JattAiHubModal } from './components/JattAiHubModal';
 import { JattAiHubWelcomeBanner } from './components/JattAiHubWelcomeBanner';
 import { JobAlertsModal } from './components/JobAlertsModal';
+import { JobAlertToast } from './components/JobAlertToast';
 import { JobCard } from './components/JobCard';
 import { JobDetailModal } from './components/JobDetailModal';
 import { NewJobsBanner } from './components/NewJobsBanner';
@@ -20,6 +21,7 @@ import { TopBar } from './components/TopBar';
 import { useJobAlerts } from './hooks/useJobAlerts';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import { TRANSLATIONS, type Language } from './i18n/translations';
+import { mapOverseasToJobListing } from './services/aiFinderClient';
 import { loadEcosystemApps } from './services/ecosystemStore';
 import {
   loadAllOverseasJobs,
@@ -32,6 +34,7 @@ import {
   type Department,
   type EcosystemAppItem,
   type EducationLevel,
+  type GlobalQuickFilter,
   type JobListing,
   type OverseasJobListing,
   type Province,
@@ -40,13 +43,68 @@ import {
 
 const HUB_BANNER_DISMISSED_KEY = 'jpj_hub_banner_dismissed_v1';
 
+type DirectoryEntry =
+  | { kind: 'local'; listing: JobListing }
+  | { kind: 'overseas'; listing: JobListing; overseasRef: OverseasJobListing };
+
+function matchesGlobalQuickFilter(entry: DirectoryEntry, filter: GlobalQuickFilter): boolean {
+  if (filter === 'all_world') return true;
+  if (filter === 'pakistan_govt') {
+    const isForeignCity =
+      /saudi|uae|dubai|qatar|oman|bahrain|uk|europe|germany|poland|usa|canada|remote|international/i.test(
+        entry.listing.city
+      );
+    return entry.kind === 'local' && entry.listing.sector === 'Government' && !isForeignCity;
+  }
+  if (filter === 'private_jobs') {
+    return entry.listing.sector === 'Private';
+  }
+  if (filter === 'europe_uk') {
+    if (entry.kind === 'overseas') {
+      return ['Europe', 'UK', 'USA / Canada', 'Remote International'].includes(
+        entry.overseasRef.country
+      );
+    }
+    return /europe|uk|united kingdom|germany|poland|italy|canada|usa|remote/i.test(
+      `${entry.listing.city} ${entry.listing.title} ${entry.listing.organization}`
+    );
+  }
+  if (filter === 'gulf') {
+    if (entry.kind === 'overseas') {
+      return ['Saudi Arabia', 'UAE (Dubai)', 'Qatar', 'Oman', 'Bahrain'].includes(
+        entry.overseasRef.country
+      );
+    }
+    return /dubai|uae|saudi|riyadh|jeddah|qatar|oman|bahrain|gulf/i.test(
+      `${entry.listing.city} ${entry.listing.title} ${entry.listing.organization}`
+    );
+  }
+  if (filter === 'matric_no_exp') {
+    if (entry.listing.education === 'Middle' || entry.listing.education === 'Matric') {
+      return true;
+    }
+    if (
+      entry.kind === 'overseas' &&
+      (entry.overseasRef.skillCategory === 'General Labor' ||
+        /matric|middle|no experience|unskilled/i.test(entry.overseasRef.educationRequired))
+    ) {
+      return true;
+    }
+    return false;
+  }
+  return true;
+}
+
 export default function App() {
   const [lang, setLang] = useState<Language>('en');
   const [jobs, setJobs] = useState<JobListing[]>(() => loadAllPakJobs());
-  const [overseasJobs] = useState<OverseasJobListing[]>(() => loadAllOverseasJobs());
+  const [overseasJobs, setOverseasJobs] = useState<OverseasJobListing[]>(() =>
+    loadAllOverseasJobs()
+  );
   const [ecosystemApps, setEcosystemApps] = useState<EcosystemAppItem[]>(() => loadEcosystemApps());
   const [activeOverseasJob, setActiveOverseasJob] = useState<OverseasJobListing | null>(null);
 
+  const [globalQuickFilter, setGlobalQuickFilter] = useState<GlobalQuickFilter>('all_world');
   const [selectedEducation, setSelectedEducation] = useState<EducationLevel | 'All'>('All');
   const [selectedProvince, setSelectedProvince] = useState<Province | 'All'>('All');
   const [selectedDepartment, setSelectedDepartment] = useState<Department | 'All'>('All');
@@ -112,15 +170,46 @@ export default function App() {
   const isOnline = useOnlineStatus();
   const t = TRANSLATIONS[lang];
 
+  const handleNewDiscoveredJobs = useCallback(
+    (newLocal: JobListing[], newOverseas: OverseasJobListing[]) => {
+      if (newLocal.length > 0) {
+        setJobs((prev) => {
+          const seenIds = new Set(prev.map((j) => j.id));
+          const seenTitles = new Set(prev.map((j) => j.title.toLowerCase()));
+          const additions = newLocal.filter(
+            (j) => !seenIds.has(j.id) && !seenTitles.has(j.title.toLowerCase())
+          );
+          return additions.length > 0 ? [...additions, ...prev] : prev;
+        });
+      }
+      if (newOverseas.length > 0) {
+        setOverseasJobs((prev) => {
+          const seenIds = new Set(prev.map((o) => o.id));
+          const seenTitles = new Set(prev.map((o) => o.title.toLowerCase()));
+          const additions = newOverseas.filter(
+            (o) => !seenIds.has(o.id) && !seenTitles.has(o.title.toLowerCase())
+          );
+          return additions.length > 0 ? [...additions, ...prev] : prev;
+        });
+      }
+    },
+    []
+  );
+
   const {
     prefs: alertPrefs,
     permission: notificationPermission,
     newMatches,
+    toastAlert,
+    isSyncing,
     requestPermission,
     savePreferences: saveAlertPreferences,
+    markAllRead,
     dismissBanner,
+    dismissToast,
     sendTestAlert,
-  } = useJobAlerts(jobs, overseasJobs, !isLocked);
+    syncLatestJobs,
+  } = useJobAlerts(jobs, overseasJobs, !isLocked, handleNewDiscoveredJobs);
 
   const refreshLocalJobs = useCallback(() => {
     setJobs(loadAllPakJobs());
@@ -176,15 +265,47 @@ export default function App() {
     scrollToElement(anchorId);
   };
 
-  // Counts per education tab (respecting province, department, sector, keyword filters)
+  const directoryEntries = useMemo<DirectoryEntry[]>(() => {
+    const localEntries: DirectoryEntry[] = jobs.map((job) => ({
+      kind: 'local',
+      listing: job,
+    }));
+    const overseasEntries: DirectoryEntry[] = overseasJobs.map((o) => ({
+      kind: 'overseas',
+      listing: mapOverseasToJobListing(o),
+      overseasRef: o,
+    }));
+    return [...localEntries, ...overseasEntries];
+  }, [jobs, overseasJobs]);
+
+  const globalFilterCounts = useMemo<Record<GlobalQuickFilter, number>>(() => {
+    return {
+      all_world: directoryEntries.length,
+      pakistan_govt: directoryEntries.filter((e) => matchesGlobalQuickFilter(e, 'pakistan_govt'))
+        .length,
+      private_jobs: directoryEntries.filter((e) => matchesGlobalQuickFilter(e, 'private_jobs'))
+        .length,
+      europe_uk: directoryEntries.filter((e) => matchesGlobalQuickFilter(e, 'europe_uk')).length,
+      gulf: directoryEntries.filter((e) => matchesGlobalQuickFilter(e, 'gulf')).length,
+      matric_no_exp: directoryEntries.filter((e) => matchesGlobalQuickFilter(e, 'matric_no_exp'))
+        .length,
+    };
+  }, [directoryEntries]);
+
+  // Counts per education tab (respecting quick filter, province, department, sector, keyword filters)
   const countsByEducation = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
-    const baseFiltered = jobs.filter((job) => {
-      if (selectedProvince !== 'All' && job.province !== selectedProvince) return false;
+    const baseFiltered = directoryEntries.filter((entry) => {
+      if (!matchesGlobalQuickFilter(entry, globalQuickFilter)) return false;
+      const job = entry.listing;
+      if (selectedProvince !== 'All') {
+        if (entry.kind === 'overseas' || job.province !== selectedProvince) return false;
+      }
       if (selectedDepartment !== 'All' && job.department !== selectedDepartment) return false;
       if (selectedSector !== 'All' && job.sector !== selectedSector) return false;
       if (kw) {
-        const hay = `${job.title} ${job.titleUrdu || ''} ${job.organization} ${job.department} ${job.city} ${job.province}`.toLowerCase();
+        const hay =
+          `${job.title} ${job.titleUrdu || ''} ${job.organization} ${job.department} ${job.city} ${job.province} ${job.scaleOrSalary || ''}`.toLowerCase();
         if (!hay.includes(kw)) return false;
       }
       return true;
@@ -192,26 +313,39 @@ export default function App() {
 
     const counts: Record<string, number> = { All: baseFiltered.length };
     for (const ed of EDUCATION_LEVELS) {
-      counts[ed.id] = baseFiltered.filter((j) => j.education === ed.id).length;
+      counts[ed.id] = baseFiltered.filter((e) => e.listing.education === ed.id).length;
     }
     return counts;
-  }, [jobs, selectedProvince, selectedDepartment, selectedSector, keyword]);
+  }, [
+    directoryEntries,
+    globalQuickFilter,
+    selectedProvince,
+    selectedDepartment,
+    selectedSector,
+    keyword,
+  ]);
 
-  const filteredJobs = useMemo(() => {
+  const filteredEntries = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
-    return jobs.filter((job) => {
+    return directoryEntries.filter((entry) => {
+      if (!matchesGlobalQuickFilter(entry, globalQuickFilter)) return false;
+      const job = entry.listing;
       if (selectedEducation !== 'All' && job.education !== selectedEducation) return false;
-      if (selectedProvince !== 'All' && job.province !== selectedProvince) return false;
+      if (selectedProvince !== 'All') {
+        if (entry.kind === 'overseas' || job.province !== selectedProvince) return false;
+      }
       if (selectedDepartment !== 'All' && job.department !== selectedDepartment) return false;
       if (selectedSector !== 'All' && job.sector !== selectedSector) return false;
       if (kw) {
-        const hay = `${job.title} ${job.titleUrdu || ''} ${job.organization} ${job.department} ${job.city} ${job.province}`.toLowerCase();
+        const hay =
+          `${job.title} ${job.titleUrdu || ''} ${job.organization} ${job.department} ${job.city} ${job.province} ${job.scaleOrSalary || ''}`.toLowerCase();
         if (!hay.includes(kw)) return false;
       }
       return true;
     });
   }, [
-    jobs,
+    directoryEntries,
+    globalQuickFilter,
     selectedEducation,
     selectedProvince,
     selectedDepartment,
@@ -219,7 +353,19 @@ export default function App() {
     keyword,
   ]);
 
+  const handleSelectGlobalQuickFilter = (filter: GlobalQuickFilter) => {
+    setGlobalQuickFilter(filter);
+    if (filter === 'europe_uk' || filter === 'gulf') {
+      setSelectedProvince('All');
+      setSelectedDepartment('All');
+      setSelectedSector('All');
+    } else if (filter === 'pakistan_govt' || filter === 'private_jobs') {
+      setSelectedSector('All');
+    }
+  };
+
   const resetAllFilters = () => {
+    setGlobalQuickFilter('all_world');
     setSelectedEducation('All');
     setSelectedProvince('All');
     setSelectedDepartment('All');
@@ -376,6 +522,9 @@ export default function App() {
 
             <FilterToolbar
               lang={lang}
+              globalQuickFilter={globalQuickFilter}
+              onSelectGlobalQuickFilter={handleSelectGlobalQuickFilter}
+              globalFilterCounts={globalFilterCounts}
               selectedEducation={selectedEducation}
               onSelectEducation={setSelectedEducation}
               selectedProvince={selectedProvince}
@@ -387,13 +536,13 @@ export default function App() {
               keyword={keyword}
               onKeywordChange={setKeyword}
               countsByEducation={countsByEducation}
-              totalFiltered={filteredJobs.length}
+              totalFiltered={filteredEntries.length}
               onReset={resetAllFilters}
             />
 
             {/* Jobs Grid */}
             <section aria-label="Job Listings">
-              {filteredJobs.length === 0 ? (
+              {filteredEntries.length === 0 ? (
                 <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
                   <h3 className="text-base font-bold text-slate-900">{t.emptyTitle}</h3>
                   <p className="text-sm text-slate-600 max-w-md mx-auto">{t.emptyDesc}</p>
@@ -407,8 +556,19 @@ export default function App() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {filteredJobs.map((job) => (
-                    <JobCard key={job.id} job={job} lang={lang} onSelect={setActiveJob} />
+                  {filteredEntries.map((entry) => (
+                    <JobCard
+                      key={entry.listing.id}
+                      job={entry.listing}
+                      lang={lang}
+                      onSelect={() => {
+                        if (entry.kind === 'overseas') {
+                          setActiveOverseasJob(entry.overseasRef);
+                        } else {
+                          setActiveJob(entry.listing);
+                        }
+                      }}
+                    />
                   ))}
                 </div>
               )}
@@ -479,13 +639,30 @@ export default function App() {
         onClose={() => setShowInstallGuide(false)}
       />
 
+      {!isLocked && (
+        <JobAlertToast
+          lang={lang}
+          alert={toastAlert}
+          onView={(kind) => {
+            dismissToast();
+            handleViewMatchedNewJobs(kind);
+          }}
+          onDismiss={dismissToast}
+        />
+      )}
+
       <JobAlertsModal
         open={showAlertsModal}
         lang={lang}
         prefs={alertPrefs}
         permission={notificationPermission}
+        unreadMatches={isLocked ? [] : newMatches}
+        isSyncing={isSyncing}
         onRequestPermission={requestPermission}
         onSave={saveAlertPreferences}
+        onSyncNow={() => syncLatestJobs({ triggerLiveAi: true, silent: false })}
+        onMarkAllRead={markAllRead}
+        onJumpToMatch={handleViewMatchedNewJobs}
         onTestAlert={sendTestAlert}
         onClose={() => setShowAlertsModal(false)}
       />

@@ -116,8 +116,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onJobAlertsClick}
-            aria-label={lang === 'ur' ? 'جاب الرٹس' : 'Job Alerts'}
-            className={`inline-flex items-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 py-2 rounded-lg border text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+            aria-label={
+              lang === 'ur'
+                ? `جاب الرٹس (${newAlertsCount} نئے)`
+                : `Job Alerts (${newAlertsCount} unread)`
+            }
+            className={`relative inline-flex items-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 py-2 rounded-lg border text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
               alertsEnabled
                 ? 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100'
                 : 'bg-white border-slate-200 text-slate-800 hover:border-emerald-400 hover:text-emerald-800'
@@ -126,8 +130,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Bell className="w-4 h-4 shrink-0 text-emerald-700" aria-hidden="true" />
             <span className="hidden sm:inline">{lang === 'ur' ? 'جاب الرٹس' : 'Job Alerts'}</span>
             {newAlertsCount > 0 && (
-              <span className="font-mono tabular-nums text-xs font-bold text-emerald-800">
-                ({newAlertsCount})
+              <span
+                aria-hidden="true"
+                className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-md bg-rose-600 text-white font-mono tabular-nums text-[11px] font-bold leading-none"
+              >
+                {newAlertsCount > 99 ? '99+' : newAlertsCount}
               </span>
             )}
           </button>

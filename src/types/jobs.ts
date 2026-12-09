@@ -59,7 +59,16 @@ export type OverseasCountry =
   | 'Bahrain'
   | 'UK'
   | 'Europe'
+  | 'USA / Canada'
   | 'Remote International';
+
+export type GlobalQuickFilter =
+  | 'all_world'
+  | 'pakistan_govt'
+  | 'private_jobs'
+  | 'europe_uk'
+  | 'gulf'
+  | 'matric_no_exp';
 
 export type OverseasSkillCategory =
   | 'IT / Software & Data Engineering'
@@ -211,6 +220,7 @@ export const OVERSEAS_COUNTRIES: {
   { id: 'Bahrain', labelEn: 'Bahrain', labelUr: 'بحرین' },
   { id: 'UK', labelEn: 'UK', labelUr: 'برطانیہ (UK)' },
   { id: 'Europe', labelEn: 'Europe', labelUr: 'یورپ' },
+  { id: 'USA / Canada', labelEn: 'USA / Canada', labelUr: 'امریکہ / کینیڈا' },
   {
     id: 'Remote International',
     labelEn: 'Remote International Jobs',

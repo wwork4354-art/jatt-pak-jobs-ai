@@ -1,5 +1,5 @@
 import React from 'react';
-import { RotateCcw, Search } from 'lucide-react';
+import { Globe, RotateCcw, Search } from 'lucide-react';
 import type { Language } from '../i18n/translations';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
@@ -8,12 +8,29 @@ import {
   PROVINCES,
   type Department,
   type EducationLevel,
+  type GlobalQuickFilter,
   type Province,
   type Sector,
 } from '../types/jobs';
 
+export const GLOBAL_QUICK_FILTERS: {
+  id: GlobalQuickFilter;
+  labelEn: string;
+  labelUr: string;
+}[] = [
+  { id: 'all_world', labelEn: 'All World', labelUr: 'پاکستان و دنیا بھر' },
+  { id: 'pakistan_govt', labelEn: 'Pakistan Govt', labelUr: 'پاکستان سرکاری' },
+  { id: 'private_jobs', labelEn: 'Private Jobs', labelUr: 'پرائیویٹ نوکریاں' },
+  { id: 'europe_uk', labelEn: 'Europe / UK', labelUr: 'یورپ / برطانیہ / کینیڈا' },
+  { id: 'gulf', labelEn: 'Gulf (UAE/Saudi)', labelUr: 'خلیج (سعودی / دبئی)' },
+  { id: 'matric_no_exp', labelEn: 'Matric / No Experience', labelUr: 'میٹرک / بغیر تجربہ' },
+];
+
 interface FilterToolbarProps {
   lang: Language;
+  globalQuickFilter: GlobalQuickFilter;
+  onSelectGlobalQuickFilter: (filter: GlobalQuickFilter) => void;
+  globalFilterCounts: Record<GlobalQuickFilter, number>;
   selectedEducation: EducationLevel | 'All';
   onSelectEducation: (edu: EducationLevel | 'All') => void;
   selectedProvince: Province | 'All';
@@ -31,6 +48,9 @@ interface FilterToolbarProps {
 
 export const FilterToolbar: React.FC<FilterToolbarProps> = ({
   lang,
+  globalQuickFilter,
+  onSelectGlobalQuickFilter,
+  globalFilterCounts,
   selectedEducation,
   onSelectEducation,
   selectedProvince,
@@ -47,6 +67,7 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = ({
 }) => {
   const t = TRANSLATIONS[lang];
   const hasActiveFilters =
+    globalQuickFilter !== 'all_world' ||
     selectedEducation !== 'All' ||
     selectedProvince !== 'All' ||
     selectedDepartment !== 'All' ||
@@ -56,19 +77,54 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = ({
   return (
     <section
       id="jobs-directory"
-      aria-label="Education, Province, and Department Filters"
+      aria-label="Global, Education, Province, and Department Filters"
       className="space-y-5"
     >
-      {/* Prominent 1-Click Education Filter Tabs */}
+      {/* Global & Category Quick Filter Chips */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-4">
-          <h2 className="text-base sm:text-lg font-bold text-slate-900">
-            {t.educationHeading}
-          </h2>
+          <div className="flex items-center gap-2">
+            <Globe className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">
+              {lang === 'ur' ? 'عالمی و مقامی کیٹیگری فلٹرز' : 'Global & Category Quick Filters'}
+            </h2>
+          </div>
           <span className="text-xs sm:text-sm font-mono tabular-nums text-slate-600">
             {totalFiltered} {t.showingJobs}
           </span>
         </div>
+
+        <div
+          role="group"
+          aria-label="Global and category quick filters"
+          className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+        >
+          {GLOBAL_QUICK_FILTERS.map((chip) => {
+            const active = globalQuickFilter === chip.id;
+            const count = globalFilterCounts[chip.id] ?? 0;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onSelectGlobalQuickFilter(chip.id)}
+                className={`min-h-[42px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
+                  active
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:text-emerald-800'
+                }`}
+              >
+                {lang === 'ur' ? chip.labelUr : chip.labelEn}{' '}
+                <span className="ml-1 font-mono tabular-nums opacity-75">({count})</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Prominent 1-Click Education Filter Tabs */}
+      <div className="space-y-2.5">
+        <h3 className="text-sm font-bold text-slate-800">{t.educationHeading}</h3>
 
         <div
           role="tablist"

@@ -11,11 +11,11 @@ export const TRANSLATIONS = {
     heroTitle: 'Latest Government & Private Jobs Across Pakistan',
     heroSubtitle:
       'Filter verified vacancies from Middle to Master level across Punjab, Sindh, KPK, Balochistan, and Islamabad with simple English & Roman Urdu apply steps.',
-    aiFinderTitle: 'AI Latest Jobs Finder',
+    aiFinderTitle: 'Smart Multi-Language AI Job Finder',
     aiFinderPlaceholder:
-      'Search live Pakistan or Overseas jobs (e.g. PPSC Lecturer, Saudi Electrician OEC, Dubai IT)...',
+      'Search in English, اردو, Roman Urdu or Punjabi (e.g. "Europe driver di nokri", "Dubai security guard", "Lahore computer operator")...',
     aiFinderBtn: 'Find Live Jobs',
-    aiSearching: 'Searching live portals...',
+    aiSearching: 'Searching live global & Pakistan portals...',
     aiResultsHeading: 'Live AI Search Results',
     aiSourcesLabel: 'Verified Search Sources:',
     clearAiResults: 'Clear Results',
@@ -68,11 +68,11 @@ export const TRANSLATIONS = {
     heroTitle: 'پاکستان بھر کی تازہ ترین سرکاری اور پرائیویٹ نوکریاں',
     heroSubtitle:
       'مڈل سے ماسٹرز تک پنجاب، سندھ، خیبر پختونخوا، بلوچستان اور اسلام آباد کی تمام مستند آسامیاں آسان اردو اور انگریزی ہدایات کے ساتھ۔',
-    aiFinderTitle: 'AI تازہ ترین جابز فائنڈر',
+    aiFinderTitle: 'اسمارٹ ملٹی لینگویج AI جابز فائنڈر',
     aiFinderPlaceholder:
-      'پاکستان یا بیرون ملک نوکریاں تلاش کریں (مثلاً PPSC، سعودی عرب الیکٹریشن OEC، دبئی آئی ٹی)...',
+      'انگریزی، اردو یا پنجابی میں تلاش کریں (مثلاً Europe driver di nokri، دبئی گارڈ، لاہور کمپیوٹر آپریٹر)...',
     aiFinderBtn: 'لائیو تلاش کریں',
-    aiSearching: 'لائیو پورٹلز تلاش کیے جا رہے ہیں...',
+    aiSearching: 'پاکستان اور دنیا بھر کے پورٹلز تلاش کیے جا رہے ہیں...',
     aiResultsHeading: 'AI لائیو سرچ کے نتائج',
     aiSourcesLabel: 'مستند ذرائع:',
     clearAiResults: 'نتائج صاف کریں',

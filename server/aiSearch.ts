@@ -160,35 +160,38 @@ function buildSearchPrompt(params: JobSearchParams): string {
     .filter(Boolean)
     .join(', ');
 
-  return `Find current Pakistani Government, Private, or Overseas job openings for Pakistani citizens matching:
-Query: "${params.query}"
-${filterHints ? `Filters: ${filterHints}` : ''}
+  return `You understand English, Urdu script (اردو), Roman Urdu, and Roman Punjabi (for example: "Europe driver di nokri" = truck/delivery driver jobs in Europe, "sarkari nokri matric" = Government jobs in Pakistan for Matric pass, "Dubai security guard" = security guard jobs in Dubai/UAE, "Lahore computer operator" = computer/data entry jobs in Lahore).
+
+Analyze the user's intent, language, job role, sector (Government or Private), education level, and target location (anywhere in Pakistan OR worldwide: Europe, UK, USA, Saudi Arabia, UAE, Qatar, Oman, Canada, Australia, or Remote International).
+
+User Search Query: "${params.query}"
+${filterHints ? `Active Filters: ${filterHints}` : ''}
 Today's date: ${today}.
 
-Find up to 6 real, active or recurring Pakistani / Overseas openings from official portals (PPSC, FPSC, NTS, ETEA, SPSC, BPSC, Pak Army, Police, Banks, OEC Pakistan, BE&OE, Bayt, GulfTalent, LinkedIn).
+Find up to 6 real, active, up-to-date Government or Private job openings matching the user's request from official portals (ppsc.gop.pk, fpsc.gov.pk, nts.org.pk, jobs.punjab.gov.pk, oec.gov.pk, beoe.gov.pk, bayt.com, gulftalent.com, jobbank.gc.ca, gov.uk, usajobs.gov, linkedin.com, indeed.com, or official company career sites).
 Return ONLY a valid JSON object (no extra commentary before or after) with this exact structure:
 {
-  "summary": "Brief 1-2 sentence overview of what openings match this search.",
+  "summary": "Brief 1-2 sentence overview (in English, plus short Urdu/Roman hint if query was Urdu/Punjabi) explaining the matched openings.",
   "jobs": [
     {
-      "title": "Exact job title and scale if any",
+      "title": "Exact job title and scale/country if relevant",
       "titleUrdu": "Short Urdu translation of title",
       "department": "One of: PPSC, FPSC, NTS, Police, Army, Education, Health, Banks, Other",
-      "organization": "Official department, portal, or company name",
+      "organization": "Official department, ministry, or company name",
       "sector": "Government or Private",
       "education": "One of: Middle, Matric, FA / FSc, BA / BSc, BS / Master, Diploma / Technical",
       "province": "One of: Punjab, Sindh, KPK, Balochistan, Islamabad",
-      "city": "City, Country (if overseas), or All Pakistan",
-      "lastDate": "Closing date e.g. 2026-12-30 or Check Official Portal",
-      "ageLimit": "Age range e.g. 18 - 30 Years",
+      "city": "City and Country (e.g. Lahore, Pakistan or Dubai, UAE or Berlin, Germany or London, UK or Toronto, Canada)",
+      "lastDate": "Closing date e.g. 2026-12-30 or Ongoing / Check Official Portal",
+      "ageLimit": "Age range e.g. 18 - 35 Years",
       "vacancies": "Number of seats if known",
-      "scaleOrSalary": "BPS scale or monthly salary",
+      "scaleOrSalary": "Monthly/annual salary or BPS scale (e.g. EUR 2,200/mo, AED 2,800/mo, BS-14 Rs. 55,000)",
       "eligibility": "Clear 1-2 sentence eligibility criteria in English",
       "eligibilityUrdu": "Short Urdu translation of eligibility",
-      "requiredDocuments": ["CNIC", "Domicile", "Educational Certificates"],
+      "requiredDocuments": ["Passport / CNIC", "Domicile / Visa Docs", "Educational / Experience Certificates"],
       "stepsEnglish": ["Step 1...", "Step 2...", "Step 3..."],
       "stepsRomanUrdu": ["Step 1 in simple Roman Urdu...", "Step 2..."],
-      "applyUrl": "Official https:// application or portal URL (e.g. https://www.ppsc.gop.pk, https://www.fpsc.gov.pk, https://oec.gov.pk)"
+      "applyUrl": "Direct official https:// application or verified portal URL"
     }
   ]
 }`;
@@ -400,7 +403,7 @@ async function searchWithGemini(params: JobSearchParams): Promise<AiJobSearchRes
     config: {
       tools: [{ googleSearch: {} }],
       systemInstruction:
-        'You are a Pakistani career and recruitment research assistant. Use Google Search to locate real, verified Pakistani and Overseas job announcements and official application portals. Never invent fake URLs—use only official department URLs or verified source links returned by search. Output clean JSON.',
+        'You are a multilingual career and recruitment assistant fluent in English, Urdu (اردو), Roman Urdu, and Roman Punjabi. Use Google Search to locate real, verified, current Government and Private job announcements across Pakistan and worldwide (Europe, UK, USA, Saudi Arabia, UAE, Qatar, Canada, etc.). Never invent fake URLs—use only official department URLs or verified source links returned by search. Output clean JSON.',
     },
   });
 
@@ -531,18 +534,18 @@ export async function searchLatestPakistaniJobs(
   params: JobSearchParams
 ): Promise<AiJobSearchResponse> {
   try {
-    return await searchWithGroq(params);
-  } catch (groqErr) {
-    const groqMsg = formatProviderError(groqErr, 'Groq');
+    return await searchWithGemini(params);
+  } catch (geminiErr) {
+    const geminiMsg = formatProviderError(geminiErr, 'Gemini');
     try {
-      return await searchWithOpenRouter(params);
-    } catch (openRouterErr) {
-      const openRouterMsg = formatProviderError(openRouterErr, 'OpenRouter');
+      return await searchWithGroq(params);
+    } catch (groqErr) {
+      const groqMsg = formatProviderError(groqErr, 'Groq');
       try {
-        return await searchWithGemini(params);
-      } catch (geminiErr) {
-        const geminiMsg = formatProviderError(geminiErr, 'Gemini');
-        throw new Error(`${groqMsg} | ${openRouterMsg} | ${geminiMsg}`);
+        return await searchWithOpenRouter(params);
+      } catch (openRouterErr) {
+        const openRouterMsg = formatProviderError(openRouterErr, 'OpenRouter');
+        throw new Error(`${geminiMsg} | ${groqMsg} | ${openRouterMsg}`);
       }
     }
   }

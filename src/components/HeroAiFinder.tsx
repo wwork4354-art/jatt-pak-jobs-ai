@@ -21,10 +21,11 @@ interface HeroAiFinderProps {
 }
 
 const QUICK_PROMPTS = [
-  { label: 'PPSC & FPSC Latest', query: 'Latest PPSC FPSC government jobs in Pakistan 2026' },
-  { label: 'Matric Police & Army', query: 'Latest Matric pass Pakistan Police and Pak Army soldier jobs 2026' },
-  { label: 'Banks & MTO Openings', query: 'Latest Bank MTO and officer jobs in Pakistan 2026' },
-  { label: 'Diploma / Technical', query: 'Latest DAE Diploma technical WAPDA NADRA jobs Pakistan 2026' },
+  { label: 'Europe driver di nokri', query: 'Europe driver di nokri' },
+  { label: 'Dubai security guard', query: 'Dubai security guard' },
+  { label: 'sarkari nokri', query: 'sarkari nokri matric' },
+  { label: 'private job Lahore', query: 'private job Lahore' },
+  { label: 'پنجاب پولیس میٹرک', query: 'پنجاب پولیس میٹرک نوکریاں' },
 ];
 
 export const HeroAiFinder: React.FC<HeroAiFinderProps> = ({
@@ -131,7 +132,7 @@ export const HeroAiFinder: React.FC<HeroAiFinderProps> = ({
             <span>{t.aiFinderTitle}</span>
           </div>
           <span className="text-xs text-slate-500 hidden sm:inline">
-            Groq AI · OpenRouter · Built-in Directory
+            English · اردو · Roman Urdu · Punjabi (Live Search)
           </span>
         </div>
 

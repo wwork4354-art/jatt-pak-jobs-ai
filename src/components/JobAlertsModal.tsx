@@ -1,10 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, CheckSquare, Square, X } from 'lucide-react';
+import {
+  Bell,
+  CheckCheck,
+  CheckSquare,
+  Loader2,
+  RefreshCw,
+  Square,
+  Volume2,
+  X,
+} from 'lucide-react';
 import type { Language } from '../i18n/translations';
 import {
   ALERT_CATEGORIES,
   type AlertCategoryId,
   type JobAlertPreferences,
+  type MatchedAlertItem,
 } from '../hooks/useJobAlerts';
 
 interface JobAlertsModalProps {
@@ -12,8 +22,18 @@ interface JobAlertsModalProps {
   lang: Language;
   prefs: JobAlertPreferences;
   permission: NotificationPermission | 'unsupported';
+  unreadMatches: MatchedAlertItem[];
+  isSyncing: boolean;
   onRequestPermission: () => Promise<NotificationPermission | 'unsupported'>;
-  onSave: (enabled: boolean, categories: AlertCategoryId[]) => void;
+  onSave: (
+    enabled: boolean,
+    categories: AlertCategoryId[],
+    liveAutoSync: boolean,
+    soundEnabled: boolean
+  ) => void;
+  onSyncNow: () => Promise<void>;
+  onMarkAllRead: () => void;
+  onJumpToMatch: (kind: 'local' | 'overseas') => void;
   onTestAlert: () => Promise<void>;
   onClose: () => void;
 }
@@ -23,12 +43,19 @@ export const JobAlertsModal: React.FC<JobAlertsModalProps> = ({
   lang,
   prefs,
   permission,
+  unreadMatches,
+  isSyncing,
   onRequestPermission,
   onSave,
+  onSyncNow,
+  onMarkAllRead,
+  onJumpToMatch,
   onTestAlert,
   onClose,
 }) => {
   const [enabled, setEnabled] = useState(prefs.enabled);
+  const [liveAutoSync, setLiveAutoSync] = useState(prefs.liveAutoSync);
+  const [soundEnabled, setSoundEnabled] = useState(prefs.soundEnabled);
   const [selectedCategories, setSelectedCategories] = useState<AlertCategoryId[]>(
     prefs.categories
   );
@@ -37,9 +64,17 @@ export const JobAlertsModal: React.FC<JobAlertsModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setEnabled(prefs.enabled);
+    setLiveAutoSync(prefs.liveAutoSync);
+    setSoundEnabled(prefs.soundEnabled);
     setSelectedCategories(prefs.categories);
     setTestSent(false);
-  }, [open, prefs.enabled, prefs.categories]);
+  }, [
+    open,
+    prefs.enabled,
+    prefs.liveAutoSync,
+    prefs.soundEnabled,
+    prefs.categories,
+  ]);
 
   if (!open) return null;
 
@@ -53,7 +88,7 @@ export const JobAlertsModal: React.FC<JobAlertsModalProps> = ({
     if (enabled && permission === 'default') {
       await onRequestPermission();
     }
-    onSave(enabled, selectedCategories);
+    onSave(enabled, selectedCategories, liveAutoSync, soundEnabled);
     onClose();
   };
 
@@ -61,7 +96,7 @@ export const JobAlertsModal: React.FC<JobAlertsModalProps> = ({
     if (permission === 'default') {
       await onRequestPermission();
     }
-    onSave(true, selectedCategories);
+    onSave(true, selectedCategories, liveAutoSync, soundEnabled);
     setEnabled(true);
     await onTestAlert();
     setTestSent(true);
@@ -76,7 +111,7 @@ export const JobAlertsModal: React.FC<JobAlertsModalProps> = ({
       aria-labelledby="job-alerts-title"
     >
       <div
-        className="w-full sm:max-w-lg max-h-[90vh] bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-xl flex flex-col overflow-hidden"
+        className="w-full sm:max-w-lg max-h-[92vh] bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -87,12 +122,14 @@ export const JobAlertsModal: React.FC<JobAlertsModalProps> = ({
             </div>
             <div>
               <h2 id="job-alerts-title" className="text-base font-bold text-slate-900">
-                {lang === 'ur' ? 'جاب الرٹس کی ترتیبات' : 'Job Alerts & Notifications'}
+                {lang === 'ur'
+                  ? 'لائیو جاب الرٹس اور نوٹیفکیشنز'
+                  : 'Live Job Alerts & Auto-Sync'}
               </h2>
               <p className="text-xs text-slate-500">
                 {lang === 'ur'
-                  ? 'نئی نوکریوں کا فوری نوٹیفکیشن حاصل کریں'
-                  : 'Get notified whenever matching new jobs arrive'}
+                  ? 'پاکستان اور دنیا بھر کی نئی نوکریوں کا فوری الرٹ'
+                  : 'Real-time Pakistan Govt, Private & Worldwide job alerts'}
               </p>
             </div>
           </div>
@@ -108,7 +145,47 @@ export const JobAlertsModal: React.FC<JobAlertsModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
+        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-4">
+          {/* Unread Live Alerts Inbox */}
+          {unreadMatches.length > 0 && (
+            <div className="border border-emerald-200 bg-emerald-50/70 rounded-xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-emerald-950">
+                  {lang === 'ur'
+                    ? `نئی نوکریاں (${unreadMatches.length})`
+                    : `Unread Job Notifications (${unreadMatches.length})`}
+                </div>
+                <button
+                  type="button"
+                  onClick={onMarkAllRead}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{lang === 'ur' ? 'سب پڑھا ہوا کریں' : 'Mark all read'}</span>
+                </button>
+              </div>
+
+              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                {unreadMatches.slice(0, 5).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onJumpToMatch(item.kind);
+                      onClose();
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg bg-white border border-emerald-200/80 hover:border-emerald-400 transition-colors cursor-pointer"
+                  >
+                    <div className="text-xs font-bold text-slate-900 truncate">{item.title}</div>
+                    <div className="text-[11px] text-slate-600 truncate mt-0.5">
+                      {item.subtitle}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Browser Notification Permission Status */}
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">
@@ -116,11 +193,11 @@ export const JobAlertsModal: React.FC<JobAlertsModalProps> = ({
               <div className="text-xs text-slate-600">
                 {permission === 'granted' && 'Enabled — Browser & mobile push alerts are active.'}
                 {permission === 'denied' &&
-                  'Blocked in browser settings — in-app alert banner will still appear.'}
+                  'Blocked in browser settings — in-app toast & bell alerts stay active.'}
                 {permission === 'default' &&
                   'Allow browser notifications to receive mobile/desktop alerts.'}
                 {permission === 'unsupported' &&
-                  'In-app alert banner will notify you automatically on refresh.'}
+                  'In-app toast & bell counter will notify you automatically.'}
               </div>
             </div>
 
@@ -130,33 +207,108 @@ export const JobAlertsModal: React.FC<JobAlertsModalProps> = ({
                 onClick={onRequestPermission}
                 className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Allow Notifications
+                Allow Push Alerts
               </button>
             )}
           </div>
 
-          {/* Master Alert Toggle */}
-          <div className="flex items-center justify-between gap-4 border border-slate-200 rounded-xl p-4">
-            <div>
-              <div className="text-sm font-bold text-slate-900">
-                {lang === 'ur' ? 'خودکار جاب الرٹس آن کریں' : 'Enable Automatic Job Alerts'}
+          {/* Toggles: Automatic Alerts, Live Auto-Sync, Sound Chime */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-4 border border-slate-200 rounded-xl p-3.5">
+              <div>
+                <div className="text-sm font-bold text-slate-900">
+                  {lang === 'ur' ? 'خودکار جاب الرٹس آن کریں' : 'Enable Automatic Job Alerts'}
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  Checks for new Pakistan &amp; Overseas jobs on startup and refresh.
+                </div>
               </div>
-              <div className="text-xs text-slate-500 mt-0.5">
-                Automatically checks for new jobs every time you open or refresh.
-              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={enabled}
+                onClick={() => setEnabled((v) => !v)}
+                className={`min-h-[36px] px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  enabled
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                }`}
+              >
+                {enabled ? 'ON' : 'OFF'}
+              </button>
             </div>
+
+            <div className="flex items-center justify-between gap-4 border border-slate-200 rounded-xl p-3.5">
+              <div>
+                <div className="text-sm font-bold text-slate-900">
+                  {lang === 'ur' ? 'لائیو آٹو سنک (ہر 3 منٹ)' : 'Live Auto-Sync (Every 3 Mins)'}
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  Automatically checks worldwide &amp; Pakistan portals and shows toast alerts.
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={liveAutoSync}
+                onClick={() => setLiveAutoSync((v) => !v)}
+                className={`min-h-[36px] px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  liveAutoSync
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                }`}
+              >
+                {liveAutoSync ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 border border-slate-200 rounded-xl p-3.5">
+              <div className="flex items-start gap-2.5">
+                <Volume2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <div className="text-sm font-bold text-slate-900">
+                    {lang === 'ur' ? 'نوٹیفکیشن ساؤنڈ الرٹ' : 'Notification Sound Alert'}
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    Play a soft audio chime when new matching jobs arrive.
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={soundEnabled}
+                onClick={() => setSoundEnabled((v) => !v)}
+                className={`min-h-[36px] px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  soundEnabled
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                }`}
+              >
+                {soundEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </div>
+
+          {/* Manual Live Sync Trigger */}
+          <div className="flex items-center justify-between gap-3 px-1">
+            <span className="text-xs text-slate-500 font-mono tabular-nums">
+              {prefs.lastSyncedAt
+                ? `Last checked: ${new Date(prefs.lastSyncedAt).toLocaleTimeString()}`
+                : 'Ready to sync latest jobs'}
+            </span>
             <button
               type="button"
-              role="switch"
-              aria-checked={enabled}
-              onClick={() => setEnabled((v) => !v)}
-              className={`min-h-[36px] px-4 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                enabled
-                  ? 'bg-emerald-700 text-white'
-                  : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-              }`}
+              disabled={isSyncing}
+              onClick={onSyncNow}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-emerald-400 text-xs font-semibold text-slate-800 whitespace-nowrap cursor-pointer disabled:opacity-50"
             >
-              {enabled ? 'ON' : 'OFF'}
+              {isSyncing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5 text-emerald-700" />
+              )}
+              <span>{isSyncing ? 'Syncing...' : 'Sync Worldwide Jobs Now'}</span>
             </button>
           </div>
 
@@ -203,8 +355,7 @@ export const JobAlertsModal: React.FC<JobAlertsModalProps> = ({
 
           {testSent && (
             <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-900">
-              Alert triggered — check the &quot;New Jobs Available!&quot; banner and browser
-              notification.
+              Alert triggered — check the toast popup, Notification Bell, and browser push alert.
             </div>
           )}
         </div>

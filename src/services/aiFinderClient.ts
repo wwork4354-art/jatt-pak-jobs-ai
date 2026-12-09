@@ -57,6 +57,27 @@ const STOP_WORDS = new Set([
   '2025',
   '2026',
   '2027',
+  'di',
+  'da',
+  'de',
+  'ki',
+  'ka',
+  'ke',
+  'nokri',
+  'naukri',
+  'nokrian',
+  'naukrian',
+  'bharti',
+  'asami',
+  'chahidi',
+  'chahiye',
+  'wali',
+  'wala',
+  'نوکری',
+  'نوکریاں',
+  'کی',
+  'کے',
+  'میں',
 ]);
 
 class ProviderHttpError extends Error {
@@ -163,35 +184,37 @@ function buildSearchPrompt(params: ClientJobSearchParams): string {
     .filter(Boolean)
     .join(', ');
 
-  return `Find current Pakistani Government, Private, or Overseas job openings for Pakistani citizens matching:
+  return `You understand English, Urdu script (اردو), Roman Urdu, and Roman Punjabi (e.g. "Europe driver di nokri" = driver jobs in Europe, "sarkari nokri matric" = Pakistan Govt jobs for Matric pass, "Dubai security guard" = security guard jobs in Dubai/UAE, "Lahore computer operator" = computer operator jobs in Lahore).
+Analyze intent, language, job role, sector (Government or Private), education, and location (Pakistan OR worldwide: Europe, UK, USA, Saudi Arabia, UAE, Qatar, Canada, etc.).
+
 Query: "${params.query}"
 ${filterHints ? `Filters: ${filterHints}` : ''}
 Today's date: ${today}.
 
-Find up to 6 real, active or recurring Pakistani / Overseas openings from official portals (PPSC, FPSC, NTS, ETEA, SPSC, BPSC, Pak Army, Police, Banks, OEC Pakistan, BE&OE, Bayt, GulfTalent, LinkedIn).
+Find up to 6 real, current Government or Private openings from official portals (ppsc.gop.pk, fpsc.gov.pk, nts.org.pk, jobs.punjab.gov.pk, oec.gov.pk, beoe.gov.pk, bayt.com, gulftalent.com, jobbank.gc.ca, gov.uk, linkedin.com).
 Return ONLY a valid JSON object (no extra commentary before or after) with this exact structure:
 {
   "summary": "Brief 1-2 sentence overview of what openings match this search.",
   "jobs": [
     {
-      "title": "Exact job title and scale if any",
+      "title": "Exact job title and scale/country if relevant",
       "titleUrdu": "Short Urdu translation of title",
       "department": "One of: PPSC, FPSC, NTS, Police, Army, Education, Health, Banks, Other",
       "organization": "Official department, portal, or company name",
       "sector": "Government or Private",
       "education": "One of: Middle, Matric, FA / FSc, BA / BSc, BS / Master, Diploma / Technical",
       "province": "One of: Punjab, Sindh, KPK, Balochistan, Islamabad",
-      "city": "City, Country (if overseas), or All Pakistan",
+      "city": "City and Country (e.g. Lahore, Pakistan or Dubai, UAE or Berlin, Germany or Toronto, Canada)",
       "lastDate": "Closing date e.g. 2026-12-30 or Check Official Portal",
-      "ageLimit": "Age range e.g. 18 - 30 Years",
+      "ageLimit": "Age range e.g. 18 - 35 Years",
       "vacancies": "Number of seats if known",
-      "scaleOrSalary": "BPS scale or monthly salary",
+      "scaleOrSalary": "BPS scale or monthly/annual salary",
       "eligibility": "Clear 1-2 sentence eligibility criteria in English",
       "eligibilityUrdu": "Short Urdu translation of eligibility",
-      "requiredDocuments": ["CNIC", "Domicile", "Educational Certificates"],
+      "requiredDocuments": ["Passport / CNIC", "Domicile", "Educational / Experience Certificates"],
       "stepsEnglish": ["Step 1...", "Step 2...", "Step 3..."],
       "stepsRomanUrdu": ["Step 1 in simple Roman Urdu...", "Step 2..."],
-      "applyUrl": "Official https:// application or portal URL (e.g. https://www.ppsc.gop.pk, https://www.fpsc.gov.pk, https://oec.gov.pk)"
+      "applyUrl": "Official https:// application or portal URL"
     }
   ]
 }`;
@@ -523,14 +546,14 @@ async function searchViaOptionalServer(
   }
 }
 
-function mapOverseasToJobListing(item: OverseasJobListing): JobListing {
+export function mapOverseasToJobListing(item: OverseasJobListing): JobListing {
   return {
     id: `local-overseas-${item.id}`,
     title: `${item.title} (${item.country})`,
     titleUrdu: item.titleUrdu,
     department: 'Other',
     organization: `${item.portalName} · ${item.channelName}`,
-    sector: 'Private',
+    sector: item.portalName === 'OEC Pakistan' ? 'Government' : 'Private',
     education: normalizeEducation(item.educationRequired),
     province: 'Islamabad',
     city: `${item.city}, ${item.country}`,
@@ -567,16 +590,44 @@ function tokenizeQuery(query: string): string[] {
       expanded.add('bsc');
     } else if (token === 'dae' || token === 'technical' || token === 'technician') {
       expanded.add('diploma');
-    } else if (token === 'soldier' || token === 'sepoy') {
+    } else if (token === 'soldier' || token === 'sepoy' || token === 'fauj' || token === 'فوج') {
       expanded.add('army');
-    } else if (token === 'constable' || token === 'asi') {
+    } else if (token === 'constable' || token === 'asi' || token === 'پولیس') {
       expanded.add('police');
     } else if (token === 'bank' || token === 'mto') {
       expanded.add('banks');
-    } else if (token === 'teacher' || token === 'educator' || token === 'lecturer') {
+    } else if (token === 'teacher' || token === 'educator' || token === 'lecturer' || token === 'استاد') {
       expanded.add('education');
     } else if (token === 'doctor' || token === 'nurse' || token === 'medical') {
       expanded.add('health');
+    } else if (token === 'sarkari' || token === 'hakoomati' || token === 'سرکاری') {
+      expanded.add('government');
+    } else if (token === 'پرائیویٹ') {
+      expanded.add('private');
+    } else if (token === 'ڈرائیور' || token === 'truck' || token === 'gaddi') {
+      expanded.add('driver');
+    } else if (token === 'گارڈ' || token === 'watchman' || token === 'chowkidar') {
+      expanded.add('security');
+      expanded.add('guard');
+    } else if (token === 'کمپیوٹر' || token === 'typing' || token === 'clerk') {
+      expanded.add('computer');
+      expanded.add('operator');
+    } else if (token === 'لاہور') {
+      expanded.add('lahore');
+    } else if (token === 'کراچی') {
+      expanded.add('karachi');
+    } else if (token === 'میٹرک') {
+      expanded.add('matric');
+    } else if (token === 'یورپ' || token === 'germany' || token === 'poland' || token === 'italy') {
+      expanded.add('europe');
+    } else if (token === 'دبئی') {
+      expanded.add('dubai');
+      expanded.add('uae');
+    } else if (token === 'سعودی') {
+      expanded.add('saudi');
+    } else if (token === 'canada' || token === 'usa' || token === 'america') {
+      expanded.add('canada');
+      expanded.add('usa');
     } else if (token === 'uae' || token === 'dubai' || token === 'saudi' || token === 'gulf' || token === 'abroad') {
       expanded.add('overseas');
       expanded.add('oec');
@@ -615,8 +666,8 @@ export function searchBuiltInJobs(
     }
 
     for (const token of tokens) {
-      if (titleHay.includes(token)) score += 6;
-      else if (metaHay.includes(token)) score += 4;
+      if (titleHay.includes(token)) score += 7;
+      else if (metaHay.includes(token)) score += 5;
       else if (bodyHay.includes(token)) score += 2;
     }
 
@@ -630,7 +681,7 @@ export function searchBuiltInJobs(
     .slice(0, 6);
 
   if (matched.length === 0) {
-    matched = localJobs.slice(0, 6);
+    matched = allCandidates.slice(0, 6);
   }
 
   const sourcesMap = new Map<string, GroundingSource>();
@@ -651,7 +702,7 @@ export function searchBuiltInJobs(
   }
 
   return {
-    summary: `Showing ${matched.length} verified matching ${matched.length === 1 ? 'opening' : 'openings'} from the built-in Pakistan & Overseas directory for "${params.query}".`,
+    summary: `Showing ${matched.length} verified matching ${matched.length === 1 ? 'opening' : 'openings'} from our Pakistan & Worldwide directory for "${params.query}".`,
     jobs: matched,
     sources: Array.from(sourcesMap.values()).slice(0, 6),
   };
@@ -662,7 +713,17 @@ export async function runSmartJobFinder(
   localJobs: JobListing[],
   overseasJobs: OverseasJobListing[] = []
 ): Promise<AiJobSearchResponse> {
-  // 1. Groq API FIRST (client-side via VITE_GROQ_API_KEY)
+  // 1. Server API route FIRST when Express backend is present (Gemini + Google Search Grounding -> Groq -> OpenRouter)
+  try {
+    const serverRes = await searchViaOptionalServer(params);
+    if (serverRes.jobs.length > 0) {
+      return serverRes;
+    }
+  } catch {
+    // Fall through to client-side APIs (e.g. Vercel static hosting or server Gemini quota reached)
+  }
+
+  // 2. Client-side Groq API (VITE_GROQ_API_KEY)
   if (getClientGroqKey()) {
     try {
       const groqRes = await searchWithClientGroq(params);
@@ -674,7 +735,7 @@ export async function runSmartJobFinder(
     }
   }
 
-  // 2. OpenRouter API SECOND (client-side via VITE_OPENROUTER_API_KEY, only if Groq is missing or fails)
+  // 3. Client-side OpenRouter API (VITE_OPENROUTER_API_KEY)
   if (getClientOpenRouterKey()) {
     try {
       const openRouterRes = await searchWithClientOpenRouter(params);
@@ -682,20 +743,10 @@ export async function runSmartJobFinder(
         return openRouterRes;
       }
     } catch {
-      // Fall through to optional Express backend or built-in jobs directory
+      // Fall through to built-in jobs directory
     }
   }
 
-  // 3. Optional backend API route when running with Express server (only if client keys weren't configured or failed)
-  try {
-    const serverRes = await searchViaOptionalServer(params);
-    if (serverRes.jobs.length > 0) {
-      return serverRes;
-    }
-  } catch {
-    // Static Vercel hosting or server APIs failed/timed out -> fall back to built-in jobs list
-  }
-
-  // 4. Always succeed with matching jobs from the built-in directory (never show a red error)
+  // 4. Always succeed with matching jobs from the built-in Pakistan & Worldwide directory
   return searchBuiltInJobs(params, localJobs, overseasJobs);
 }
